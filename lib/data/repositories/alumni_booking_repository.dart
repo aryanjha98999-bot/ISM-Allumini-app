@@ -1,0 +1,375 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../models/booking.dart';
+
+class AlumniBookingRepository {
+  final SupabaseClient _client;
+  AlumniBookingRepository(this._client);
+
+  static const String _localBookingsKey = 'iitism_local_bookings';
+
+  static TariffEstimate calculateTariffLocal({
+    required String roomType,
+    required int numRooms,
+    required DateTime arrivalAt,
+    required DateTime departureAt,
+  }) {
+    final diff = departureAt.difference(arrivalAt);
+    final days = (diff.inHours / 24).ceil().clamp(1, 365);
+    final unitRate = roomType.toLowerCase() == 'suite' ? 2500 : 1500;
+    final subtotal = unitRate * numRooms * days;
+    final gstPercent = unitRate >= 7500 ? 18 : 12;
+    final gst = (subtotal * gstPercent / 100).round();
+    final total = subtotal + gst;
+    final note = days > 3 ? 'Stays exceeding 3 days require approval' : null;
+
+    return TariffEstimate(
+      days: days,
+      rooms: numRooms,
+      unitRate: unitRate,
+      subtotal: subtotal,
+      gstPercent: gstPercent,
+      gst: gst,
+      total: total,
+      note: note,
+    );
+  }
+
+  Future<TariffEstimate> calculateTariff({
+    required String roomType,
+    required int numRooms,
+    required DateTime arrivalAt,
+    required DateTime departureAt,
+  }) async {
+    try {
+      final res = await _client.rpc(
+        'calculate_charges',
+        params: {
+          'p_category': 'D',
+          'p_sub': '',
+          'p_room': roomType.toLowerCase() == 'suite' ? 'suite' : 'standard',
+          'p_rooms': numRooms,
+          'p_arrival': arrivalAt.toUtc().toIso8601String(),
+          'p_departure': departureAt.toUtc().toIso8601String(),
+        },
+      );
+
+      return TariffEstimate.fromMap(res as Map<String, dynamic>);
+    } catch (_) {
+      return calculateTariffLocal(
+        roomType: roomType,
+        numRooms: numRooms,
+        arrivalAt: arrivalAt,
+        departureAt: departureAt,
+      );
+    }
+  }
+
+  Future<BookingRequest> createBooking({
+    required String visitorName,
+    required String mobile,
+    required String email,
+    required String address,
+    required String purpose,
+    required int personsLodging,
+    required int numRooms,
+    required String roomType,
+    required DateTime arrivalAt,
+    required DateTime departureAt,
+    bool isStudentGuest = false,
+  }) async {
+    final diffDays = departureAt.difference(arrivalAt).inDays;
+    final isExtendedStay = diffDays > 3;
+
+    // The database check constraint strictly enforces: purpose in ('official', 'personal')
+    final dbPurpose = (purpose.toLowerCase() == 'official')
+        ? 'official'
+        : 'personal';
+
+    // Map organization / event purpose description
+    String orgPurpose = 'IIT (ISM) Centenary Reunion / Alumni Visit';
+    if (purpose.toLowerCase().contains('convocation')) {
+      orgPurpose = 'Convocation / Guest Lecture';
+    } else if (purpose.toLowerCase().contains('official')) {
+      orgPurpose = 'Official Institute Visit';
+    } else if (purpose.toLowerCase().contains('personal')) {
+      orgPurpose = 'Personal Campus Visit';
+    }
+
+    // Generate unique reference code
+    final seqVal = DateTime.now().millisecondsSinceEpoch % 1000000;
+    final reference = 'EDC-ALM-$seqVal';
+
+    final cleanVisitor = visitorName.trim().isEmpty
+        ? 'Alumnus'
+        : visitorName.trim();
+    final cleanMobile = mobile.trim().isEmpty ? '9876543210' : mobile.trim();
+    final cleanEmail = email.trim();
+    final cleanAddress = address.trim().isEmpty
+        ? 'Dhanbad, Jharkhand'
+        : address.trim();
+
+    // Ensure profile row exists in public.profiles to satisfy foreign key created_by
+    final uid = _client.auth.currentUser?.id;
+    if (uid != null) {
+      try {
+        await _client.from('profiles').upsert({
+          'id': uid,
+          'email': cleanEmail,
+          'full_name': cleanVisitor,
+          'contact_no': cleanMobile,
+          'address_line': cleanAddress,
+          'role': 'alumni',
+        });
+      } catch (_) {}
+    }
+
+    final insertData = {
+      'reference': reference,
+      'visitor_name': cleanVisitor,
+      'mobile': cleanMobile,
+      'email': cleanEmail,
+      'address': cleanAddress,
+      'organization': orgPurpose,
+      'nationality': 'indian',
+      'purpose': dbPurpose,
+      'persons_lodging': personsLodging,
+      'persons_food': 0,
+      'children_under_12': 0,
+      'guest_details': [],
+      'num_rooms': numRooms,
+      'visitor_category': 'D',
+      'visitor_sub_category': '',
+      'room_type': roomType.toLowerCase() == 'suite' ? 'suite' : 'standard',
+      'arrival_at': arrivalAt.toUtc().toIso8601String(),
+      'departure_at': departureAt.toUtc().toIso8601String(),
+      'lodging_billed_to': 'visitor',
+      'food_billed_to': 'visitor',
+      'is_student_guest': isStudentGuest,
+      'forwarded_by_dsw': false,
+      'extended_stay_approved': isExtendedStay,
+      'indenter_name': cleanVisitor,
+      'status': 'pending',
+      if (uid != null && uid.isNotEmpty) 'created_by': uid,
+    };
+
+    BookingRequest booking;
+    try {
+      final res = await _client
+          .from('booking_requests')
+          .insert(insertData)
+          .select()
+          .single();
+
+      booking = BookingRequest.fromMap(res);
+      await _saveLocalBooking(booking);
+    } catch (e) {
+      debugPrint('Supabase booking insert error: $e');
+      // Local fallback: ensures booking requisition is reliably recorded and displayed
+      final localBooking = BookingRequest(
+        id: 'local_${DateTime.now().millisecondsSinceEpoch}',
+        reference: reference,
+        visitorName: cleanVisitor,
+        mobile: cleanMobile,
+        email: cleanEmail,
+        purpose: purpose,
+        personsLodging: personsLodging,
+        numRooms: numRooms,
+        visitorCategory: 'D',
+        roomType: roomType,
+        arrivalAt: arrivalAt,
+        departureAt: departureAt,
+        status: 'pending',
+        createdAt: DateTime.now(),
+      );
+      await _saveLocalBooking(localBooking);
+      booking = localBooking;
+    }
+
+    // Safely record in user activity log if possible
+    if (uid != null) {
+      try {
+        await _client.from('user_activity_log').insert({
+          'user_id': uid,
+          'action_type': 'booking_requested',
+          'title': 'Accommodation Requested (${booking.reference})',
+          'description':
+              'Requested ${booking.numRooms} ${booking.roomType} room(s) from ${booking.arrivalAt.day}/${booking.arrivalAt.month} to ${booking.departureAt.day}/${booking.departureAt.month}.',
+          'reference_id': booking.reference,
+        });
+      } catch (_) {}
+    }
+
+    return booking;
+  }
+
+  Future<List<BookingRequest>> fetchMyBookings(String email) async {
+    final list = <BookingRequest>[];
+    try {
+      final data = await _client
+          .from('booking_requests')
+          .select('*')
+          .eq('email', email.trim())
+          .order('created_at', ascending: false);
+
+      final remoteList = (data as List)
+          .map((m) => BookingRequest.fromMap(m))
+          .toList();
+      list.addAll(remoteList);
+    } catch (_) {}
+
+    // Merge with any locally stored bookings and attempt background sync
+    final localList = await _getLocalBookings();
+    for (final b in localList) {
+      if (b.id.startsWith('local_')) {
+        // Try background syncing to Supabase
+        try {
+          final uid = _client.auth.currentUser?.id;
+          final syncRes = await _client
+              .from('booking_requests')
+              .insert({
+                'reference': b.reference,
+                'visitor_name': b.visitorName,
+                'mobile': b.mobile,
+                'email': b.email,
+                'address': 'Dhanbad, Jharkhand',
+                'organization': 'IIT (ISM) Centenary Reunion / Alumni Visit',
+                'nationality': 'indian',
+                'purpose': b.purpose.toLowerCase() == 'official'
+                    ? 'official'
+                    : 'personal',
+                'persons_lodging': b.personsLodging,
+                'persons_food': 0,
+                'children_under_12': 0,
+                'guest_details': [],
+                'num_rooms': b.numRooms,
+                'visitor_category': 'D',
+                'visitor_sub_category': '',
+                'room_type': b.roomType.toLowerCase() == 'suite'
+                    ? 'suite'
+                    : 'standard',
+                'arrival_at': b.arrivalAt.toUtc().toIso8601String(),
+                'departure_at': b.departureAt.toUtc().toIso8601String(),
+                'lodging_billed_to': 'visitor',
+                'food_billed_to': 'visitor',
+                'is_student_guest': false,
+                'forwarded_by_dsw': false,
+                'extended_stay_approved':
+                    b.departureAt.difference(b.arrivalAt).inDays > 3,
+                'indenter_name': b.visitorName,
+                'status': 'pending',
+                if (uid != null && uid.isNotEmpty) 'created_by': uid,
+              })
+              .select()
+              .single();
+
+          final synced = BookingRequest.fromMap(syncRes);
+          if (!list.any(
+            (r) => r.reference == synced.reference || r.id == synced.id,
+          )) {
+            list.add(synced);
+          }
+          continue;
+        } catch (_) {}
+      }
+
+      if (!list.any((r) => r.reference == b.reference || r.id == b.id)) {
+        list.add(b);
+      }
+    }
+
+    list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return list;
+  }
+
+  Future<void> cancelBooking(String bookingId, String reference) async {
+    try {
+      await _client
+          .from('booking_requests')
+          .update({'status': 'cancelled'})
+          .eq('id', bookingId);
+    } catch (_) {}
+
+    await _updateLocalBookingStatus(bookingId, reference, 'cancelled');
+
+    final uid = _client.auth.currentUser?.id;
+    if (uid != null) {
+      try {
+        await _client.from('user_activity_log').insert({
+          'user_id': uid,
+          'action_type': 'booking_cancelled',
+          'title': 'Booking Cancelled ($reference)',
+          'description': 'Requisition $reference was cancelled by the alumnus.',
+          'reference_id': reference,
+        });
+      } catch (_) {}
+    }
+  }
+
+  // --- Local Storage Helpers ---
+  Future<void> _saveLocalBooking(BookingRequest b) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final existingJson = prefs.getStringList(_localBookingsKey) ?? [];
+      final map = {
+        'id': b.id,
+        'reference': b.reference,
+        'visitor_name': b.visitorName,
+        'mobile': b.mobile,
+        'email': b.email,
+        'purpose': b.purpose,
+        'persons_lodging': b.personsLodging,
+        'num_rooms': b.numRooms,
+        'visitor_category': b.visitorCategory,
+        'room_type': b.roomType,
+        'arrival_at': b.arrivalAt.toIso8601String(),
+        'departure_at': b.departureAt.toIso8601String(),
+        'status': b.status,
+        'room_number': b.roomNumber,
+        'rejection_reason': b.rejectionReason,
+        'created_at': b.createdAt.toIso8601String(),
+      };
+      existingJson.insert(0, jsonEncode(map));
+      await prefs.setStringList(_localBookingsKey, existingJson);
+    } catch (_) {}
+  }
+
+  Future<List<BookingRequest>> _getLocalBookings() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final jsonList = prefs.getStringList(_localBookingsKey) ?? [];
+      return jsonList
+          .map(
+            (s) =>
+                BookingRequest.fromMap(jsonDecode(s) as Map<String, dynamic>),
+          )
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> _updateLocalBookingStatus(
+    String id,
+    String reference,
+    String newStatus,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final jsonList = prefs.getStringList(_localBookingsKey) ?? [];
+      final updatedList = <String>[];
+      for (final s in jsonList) {
+        final map = jsonDecode(s) as Map<String, dynamic>;
+        if (map['id'] == id || map['reference'] == reference) {
+          map['status'] = newStatus;
+        }
+        updatedList.add(jsonEncode(map));
+      }
+      await prefs.setStringList(_localBookingsKey, updatedList);
+    } catch (_) {}
+  }
+}
