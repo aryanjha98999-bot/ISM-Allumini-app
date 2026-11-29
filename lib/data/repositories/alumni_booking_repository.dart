@@ -17,10 +17,17 @@ class AlumniBookingRepository {
     required int numRooms,
     required DateTime arrivalAt,
     required DateTime departureAt,
+    String category = 'D',
   }) {
     final diff = departureAt.difference(arrivalAt);
     final days = (diff.inHours / 24).ceil().clamp(1, 365);
-    final unitRate = roomType.toLowerCase() == 'suite' ? 2500 : 1500;
+    final isCategoryC = category.toUpperCase() == 'C';
+    final int unitRate;
+    if (isCategoryC) {
+      unitRate = roomType.toLowerCase() == 'suite' ? 1500 : 1000;
+    } else {
+      unitRate = roomType.toLowerCase() == 'suite' ? 2500 : 1500;
+    }
     final subtotal = unitRate * numRooms * days;
     final gstPercent = unitRate >= 7500 ? 18 : 12;
     final gst = (subtotal * gstPercent / 100).round();
@@ -87,10 +94,20 @@ class AlumniBookingRepository {
     String? guestPhone,
     String? guestRelationship,
     String? bookingCause,
+    String? purposeCustom,
     String? guestIdType,
     String? guestIdNumber,
     String? notes,
     bool isStudentGuest = false,
+    String nationality = 'indian',
+    int personsFood = 0,
+    String lodgingBilledTo = 'visitor',
+    String foodBilledTo = 'visitor',
+    String? projectNumber,
+    String? indenterDesignation,
+    String? indenterDepartment,
+    String? indenterPhone,
+    String? indenterEmail,
   }) async {
     final diffDays = departureAt.difference(arrivalAt).inDays;
     final isExtendedStay = diffDays > 3;
@@ -108,6 +125,8 @@ class AlumniBookingRepository {
       orgPurpose = 'Official Institute Visit';
     } else if (purpose.toLowerCase().contains('personal')) {
       orgPurpose = 'Personal Campus Visit';
+    } else if (purposeCustom != null && purposeCustom.isNotEmpty) {
+      orgPurpose = purposeCustom;
     }
 
     final prefix = facilityType.toLowerCase() == 'sah' ? 'SAH-ALM' : 'EDC-ALM';
@@ -146,24 +165,30 @@ class AlumniBookingRepository {
       'email': cleanEmail,
       'address': cleanAddress,
       'organization': orgPurpose,
-      'nationality': 'indian',
+      'nationality': nationality.toLowerCase(),
       'purpose': dbPurpose,
       'persons_lodging': personsLodging,
-      'persons_food': 0,
+      'persons_food': personsFood,
       'children_under_12': 0,
       'guest_details': [],
       'num_rooms': numRooms,
-      'visitor_category': 'D',
-      'visitor_sub_category': '',
+      'visitor_category': 'C',
+      'visitor_sub_category': 'Alumni',
       'room_type': roomType.toLowerCase() == 'suite' ? 'suite' : 'standard',
       'arrival_at': arrivalAt.toUtc().toIso8601String(),
       'departure_at': departureAt.toUtc().toIso8601String(),
-      'lodging_billed_to': 'visitor',
-      'food_billed_to': 'visitor',
+      'lodging_billed_to': lodgingBilledTo,
+      'food_billed_to': foodBilledTo,
       'is_student_guest': isStudentGuest,
       'forwarded_by_dsw': false,
       'extended_stay_approved': isExtendedStay,
       'indenter_name': cleanVisitor,
+      'indenter_designation': ?indenterDesignation,
+      'indenter_department': ?indenterDepartment,
+      'indenter_phone': ?indenterPhone,
+      'indenter_email': ?indenterEmail,
+      if (projectNumber != null && projectNumber.isNotEmpty) 'project_number': projectNumber.trim(),
+      if (purposeCustom != null && purposeCustom.isNotEmpty) 'purpose_custom': purposeCustom.trim(),
       'status': 'submitted',
       'special_requests': notes ?? '',
       if (guestName != null && guestName.isNotEmpty) 'guest_name': guestName.trim(),
@@ -171,7 +196,7 @@ class AlumniBookingRepository {
       if (guestPhone != null && guestPhone.isNotEmpty) 'guest_phone': guestPhone.trim(),
       if (guestRelationship != null && guestRelationship.isNotEmpty) 'guest_relationship': guestRelationship.trim(),
       if (bookingCause != null && bookingCause.isNotEmpty) 'booking_cause': bookingCause.trim(),
-      if (guestIdType != null && guestIdType.isNotEmpty) 'guest_id_type': guestIdType.trim(),
+      if (guestIdType != null && guestIdType.isNotEmpty) 'guest_id_type': guestIdType.trim().toLowerCase().replaceAll(' ', '_'),
       if (guestIdNumber != null && guestIdNumber.isNotEmpty) 'guest_id_number': guestIdNumber.trim(),
       if (uid != null && uid.isNotEmpty) 'created_by': uid,
     };

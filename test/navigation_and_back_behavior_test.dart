@@ -102,15 +102,15 @@ void main() {
       await tester.pumpAndSettle();
 
       // Starts on Step 1
-      expect(find.text('Step 1: Choose Facility & Room'), findsOneWidget);
+      expect(find.text('Section 1: Visitor & Booking Details'), findsOneWidget);
 
       // Advance to Step 2
-      final continueBtn = find.text('Continue to Guests & Purpose');
+      final continueBtn = find.text('Next: Billing Settlement (Section 2)');
       await tester.ensureVisible(continueBtn);
       await tester.tap(continueBtn);
       await tester.pumpAndSettle();
 
-      expect(find.text('Step 2: Guests & Purpose'), findsOneWidget);
+      expect(find.text('Section 2: Bill Settled By'), findsOneWidget);
 
       // Enter notes in Step 2
       await tester.enterText(
@@ -120,12 +120,12 @@ void main() {
       await tester.pumpAndSettle();
 
       // Advance to Step 3
-      final reviewBtn = find.text('Review & Tariff Quote');
-      await tester.ensureVisible(reviewBtn);
-      await tester.tap(reviewBtn);
+      final nextBtn2 = find.text('Next: Indenter Details (Section 3)');
+      await tester.ensureVisible(nextBtn2);
+      await tester.tap(nextBtn2);
       await tester.pumpAndSettle();
 
-      expect(find.text('Step 3: Review & Submit Requisition'), findsOneWidget);
+      expect(find.text('Section 3: Indenter Details'), findsOneWidget);
 
       // Press Back on Step 3
       final backBtn3 = find.widgetWithText(OutlinedButton, 'Back');
@@ -134,7 +134,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Should be back on Step 2 with notes preserved!
-      expect(find.text('Step 2: Guests & Purpose'), findsOneWidget);
+      expect(find.text('Section 2: Bill Settled By'), findsOneWidget);
       expect(find.text('Centenary Batch of 1996 Arrival'), findsOneWidget);
 
       // Press Back on Step 2
@@ -144,7 +144,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Should be back on Step 1
-      expect(find.text('Step 1: Choose Facility & Room'), findsOneWidget);
+      expect(find.text('Section 1: Visitor & Booking Details'), findsOneWidget);
     });
   });
 

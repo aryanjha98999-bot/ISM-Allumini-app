@@ -43,6 +43,12 @@ final alumniProfileProvider = FutureProvider<AlumniProfile?>((ref) async {
   return repo.fetchProfile();
 });
 
+// Verification gating provider (Item 5)
+final canTransactProvider = Provider<bool>((ref) {
+  final profile = ref.watch(alumniProfileProvider).asData?.value;
+  return profile?.verificationStatus == 'verified';
+});
+
 // Department list
 final departmentsProvider = FutureProvider<List<Department>>((ref) async {
   final repo = ref.watch(authRepoProvider);

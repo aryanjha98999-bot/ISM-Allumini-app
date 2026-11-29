@@ -93,6 +93,8 @@ class AlumniProfile {
   final String? photoUrl;
   final String verificationStatus; // 'pending', 'verified', 'rejected'
   final bool isActive;
+  final DateTime? createdAt;
+  final DateTime? consentAt;
 
   const AlumniProfile({
     required this.id,
@@ -127,6 +129,8 @@ class AlumniProfile {
     this.photoUrl,
     this.verificationStatus = 'pending',
     this.isActive = true,
+    this.createdAt,
+    this.consentAt,
   });
 
   bool get isVerified => verificationStatus == 'verified';
@@ -153,6 +157,9 @@ class AlumniProfile {
     final org = organisation?.isNotEmpty == true ? organisation! : 'IIT (ISM) Dhanbad';
     return '$pos, $org';
   }
+
+  String get displayDesignation => currentPosition?.isNotEmpty == true ? currentPosition! : (isRetired ? 'Retired Alumnus' : 'Alumnus');
+  String get displayOrganisation => organisation?.isNotEmpty == true ? organisation! : 'IIT (ISM) Dhanbad';
 
   factory AlumniProfile.fromMap(Map<String, dynamic> m) {
     return AlumniProfile(
@@ -190,6 +197,8 @@ class AlumniProfile {
       photoUrl: m['photo_url'] as String?,
       verificationStatus: m['verification_status'] as String? ?? 'pending',
       isActive: m['is_active'] as bool? ?? true,
+      createdAt: m['created_at'] != null ? DateTime.tryParse(m['created_at'].toString()) : null,
+      consentAt: m['consent_at'] != null ? DateTime.tryParse(m['consent_at'].toString()) : null,
     );
   }
 }

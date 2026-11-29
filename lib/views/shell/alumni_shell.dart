@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/providers.dart';
 import '../../core/router/back_handler.dart';
+import '../../core/widgets/verification_guard.dart';
 
 class AlumniShell extends ConsumerStatefulWidget {
   const AlumniShell({super.key, required this.navigationShell});
@@ -33,6 +34,11 @@ class _AlumniShellState extends ConsumerState<AlumniShell> {
   }
 
   void _onTap(int index) {
+    if (index == 2 || index == 3) {
+      if (!VerificationGuard.check(context, ref)) {
+        return;
+      }
+    }
     final isCurrent = index == widget.navigationShell.currentIndex;
     widget.navigationShell.goBranch(index, initialLocation: isCurrent);
     ref.read(navigationProvider.notifier).updateShell(widget.navigationShell);

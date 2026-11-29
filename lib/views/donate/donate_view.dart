@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/verification_guard.dart';
 import '../../core/providers.dart';
 import '../../core/utils/formatters.dart';
 
@@ -77,6 +78,9 @@ class _DonateViewState extends ConsumerState<DonateView> {
   }
 
   Future<void> _handleDonate() async {
+    if (!VerificationGuard.check(context, ref)) {
+      return;
+    }
     final amount = _parsedAmount;
     if (amount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(

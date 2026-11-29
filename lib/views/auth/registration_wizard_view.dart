@@ -361,10 +361,8 @@ class _RegistrationWizardViewState
           ),
         );
       case AdmissionStatus.valid:
-        return const Tooltip(
-          message: 'Admission number format valid & available',
-          child: Icon(Icons.check_circle, color: AppColors.success),
-        );
+        // Item 2: Remove green checkmark icon. Valid state = neutral / no icon.
+        return null;
       case AdmissionStatus.invalid:
         return const Tooltip(
           message: 'Invalid admission number format',

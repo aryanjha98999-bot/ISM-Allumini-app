@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/verification_guard.dart';
 import '../../core/providers.dart';
 import '../../data/models/notice.dart';
 import '../../data/models/alumni_profile.dart';
@@ -83,6 +84,11 @@ class HomeDashboardView extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
           children: [
+            if (profileAsync.asData?.value?.verificationStatus != null &&
+                profileAsync.asData?.value?.verificationStatus != 'verified') ...[
+              const VerificationPendingBanner(),
+              const SizedBox(height: 12),
+            ],
             // 1. Prestigious Alumni Membership Card
             profileAsync.when(
               data: (profile) => _buildHeroPassportCard(
@@ -211,7 +217,11 @@ class HomeDashboardView extends ConsumerWidget {
                       Color(0xFF0F2D54),
                       Color(0xFF0B1F3A),
                     ],
-                    onTap: () => context.go('/booking'),
+                    onTap: () {
+                      if (VerificationGuard.check(context, ref)) {
+                        context.go('/booking');
+                      }
+                    },
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -226,7 +236,11 @@ class HomeDashboardView extends ConsumerWidget {
                       Color(0xFF1C170E),
                     ],
                     accentColor: const Color(0xFFDFBA6B),
-                    onTap: () => context.go('/donate'),
+                    onTap: () {
+                      if (VerificationGuard.check(context, ref)) {
+                        context.go('/donate');
+                      }
+                    },
                   ),
                 ),
               ],
