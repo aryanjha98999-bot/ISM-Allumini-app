@@ -15,75 +15,272 @@ class DonateView extends ConsumerStatefulWidget {
 }
 
 class _DonateViewState extends ConsumerState<DonateView> {
-  String _selectedCategory = 'Centenary Heritage & Legacy Fund';
-  num _selectedAmount = 5000;
-  final _customAmountController = TextEditingController();
-  bool _isCustom = false;
+  String _selectedCategory = 'Campus Infrastructure Development';
+  final _customCauseController = TextEditingController();
+  num _selectedAmount = 10000;
+  final _customAmountController = TextEditingController(text: '10,000');
   bool _loading = false;
 
-  final List<Map<String, dynamic>> _causes = [
-    {
-      'title': 'Centenary Heritage & Legacy Fund',
-      'desc': 'Preserving iconic campus heritage buildings and celebrating 100 years (1926–2026).',
-      'icon': Icons.castle_outlined,
-      'badge': 'Centenary Flagship',
-    },
-    {
-      'title': 'Merit-cum-Means Student Scholarships',
-      'desc': 'Providing financial freedom to brilliant underprivileged engineering scholars.',
-      'icon': Icons.school_outlined,
-      'badge': '1,200+ Beneficiaries',
-    },
-    {
-      'title': 'Advanced Energy & Earth Tech Labs',
-      'desc': 'Modernising mining, geophysical, and renewable energy research facilities.',
-      'icon': Icons.science_outlined,
-      'badge': 'World-Class Research',
-    },
-    {
-      'title': 'Alumni Memorial Library & Archives',
-      'desc': 'Digitising 100 years of rare geological manuscripts, maps, and mineral archives.',
-      'icon': Icons.auto_stories_outlined,
-      'badge': 'Digital Heritage',
-    },
+  final List<String> _causeCategories = [
+    'Campus Infrastructure Development',
+    'Student Scholarships & Financial Aid',
+    'Research & Innovation Fund',
+    'Centenary Celebration Fund',
+    'Sports & Cultural Facilities',
+    'Chair Professorship & Faculty Support',
+    'Other (specify your own cause)',
   ];
 
-  final List<num> _quickAmounts = [2500, 5000, 10000, 25000, 50000, 100000];
+  final List<Map<String, dynamic>> _presetAmounts = [
+    {'amount': 10000, 'badge': '₹10K', 'display': '₹10,000'},
+    {'amount': 15000, 'badge': '₹15K', 'display': '₹15,000'},
+    {'amount': 100000, 'badge': '₹1L', 'display': '₹1,00,000'},
+    {'amount': 500000, 'badge': '₹5L', 'display': '₹5,00,000'},
+    {'amount': 5000000, 'badge': '₹50L', 'display': '₹50,00,000'},
+    {'amount': 10000000, 'badge': '₹1Cr', 'display': '₹1,00,00,000'},
+  ];
 
   @override
   void dispose() {
     _customAmountController.dispose();
+    _customCauseController.dispose();
     super.dispose();
   }
 
-  Future<void> _handleDonate() async {
-    final amount = _isCustom
-        ? (num.tryParse(_customAmountController.text) ?? 1000)
-        : _selectedAmount;
+  int get _parsedAmount {
+    final clean =
+        _customAmountController.text.replaceAll(',', '').replaceAll(' ', '');
+    return int.tryParse(clean) ?? 0;
+  }
 
+  String get _amountInWords {
+    final val = _parsedAmount;
+    if (val <= 0) return '';
+    return numberToIndianWords(val);
+  }
+
+  void _onAmountChanged(String val) {
+    final digits = val.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) {
+      setState(() => _selectedAmount = 0);
+      return;
+    }
+    final intVal = int.tryParse(digits) ?? 0;
+    final formatted = formatIndianNumber(intVal);
+    if (_customAmountController.text != formatted) {
+      _customAmountController.value = TextEditingValue(
+        text: formatted,
+        selection: TextSelection.collapsed(offset: formatted.length),
+      );
+    }
+    setState(() => _selectedAmount = intVal);
+  }
+
+  Future<void> _handleDonate() async {
+    final amount = _parsedAmount;
     if (amount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           backgroundColor: AppColors.error,
-          content: Text('Please select or enter a valid contribution amount.'),
+          content: Text('Please enter a valid contribution amount.'),
         ),
       );
       return;
     }
 
+    if (_selectedCategory == 'Other (specify your own cause)') {
+      final custom = _customCauseController.text.trim();
+      if (custom.length < 3 || custom.length > 100) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: AppColors.error,
+            content: Text(
+              'Please specify your custom cause (3 to 100 characters).',
+            ),
+          ),
+        );
+        return;
+      }
+    }
+
+    // High value pledge confirmation (≥ ₹1 Lakh)
+    if (amount >= 100000) {
+      final confirmed = await _showPledgeConfirmationSheet(amount);
+      if (!confirmed) return;
+    }
+
+    _proceedToGateway(amount);
+  }
+
+  Future<bool> _showPledgeConfirmationSheet(int amount) async {
+    final causeDisplay =
+        _selectedCategory == 'Other (specify your own cause)'
+            ? _customCauseController.text.trim()
+            : _selectedCategory;
+
+    final res = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.heritageGold.withAlpha(40),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.workspace_premium,
+                    color: AppColors.heritageGold,
+                    size: 26,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text(
+                    'Confirm Philanthropic Contribution',
+                    style: TextStyle(
+                      fontFamily: 'serif',
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                      color: AppColors.deepNavy,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFBF9F4),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: AppColors.heritageGold.withAlpha(140),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Endowment Cause',
+                    style: TextStyle(fontSize: 11, color: AppColors.muted),
+                  ),
+                  Text(
+                    causeDisplay,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13.5,
+                      color: AppColors.deepNavy,
+                    ),
+                  ),
+                  const Divider(height: 16),
+                  const Text(
+                    'Contribution Amount',
+                    style: TextStyle(fontSize: 11, color: AppColors.muted),
+                  ),
+                  Text(
+                    '₹${formatIndianNumber(amount)}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 18,
+                      color: AppColors.deepNavy,
+                    ),
+                  ),
+                  Text(
+                    numberToIndianWords(amount),
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.heritageGold,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Contributions of ₹1,00,000 and above qualify for perpetual endowment naming opportunities and institutional donor honor roll recognition under Section 80G tax exemption.',
+              style: TextStyle(fontSize: 11, color: AppColors.charcoal, height: 1.3),
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    child: const Text('Review'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.deepNavy,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: const Text('Proceed to Gateway'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+
+    return res ?? false;
+  }
+
+  Future<void> _proceedToGateway(int amount) async {
     setState(() => _loading = true);
 
     try {
       final repo = ref.read(activityRepoProvider);
+      final customCause = _selectedCategory == 'Other (specify your own cause)'
+          ? _customCauseController.text.trim()
+          : null;
 
       // 1. Log donation intent before redirecting
-      await repo.logDonationIntent(category: _selectedCategory, amount: amount);
+      await repo.logDonationIntent(
+        category: _selectedCategory,
+        customCause: customCause,
+        amount: amount,
+      );
       ref.invalidate(myActivitiesProvider);
 
       // 2. Fetch official URL and launch in external browser
       final baseUrl = await repo.fetchDonationUrl();
+      final effectiveCause = customCause ?? _selectedCategory;
       final uri = Uri.parse(
-        '$baseUrl?category=${Uri.encodeComponent(_selectedCategory)}&amount=$amount',
+        '$baseUrl?category=${Uri.encodeComponent(effectiveCause)}&amount=$amount',
       );
 
       if (await canLaunchUrl(uri)) {
@@ -131,7 +328,7 @@ class _DonateViewState extends ConsumerState<DonateView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Cause: $_selectedCategory',
+                        'Cause: $effectiveCause',
                         style: const TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 12,
@@ -140,7 +337,7 @@ class _DonateViewState extends ConsumerState<DonateView> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Pledged: ${fmtCurrency(amount)} (Section 80G Tax-Exempt)',
+                        'Pledged: ₹${formatIndianNumber(amount)} (Section 80G Tax-Exempt)',
                         style: const TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 13,
@@ -285,139 +482,7 @@ class _DonateViewState extends ConsumerState<DonateView> {
           ),
           const SizedBox(height: 16),
 
-          // Select Cause
-          const Text(
-            'Select Cause or Fund',
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-              fontSize: 14.5,
-              color: AppColors.deepNavy,
-              letterSpacing: -0.2,
-            ),
-          ),
-          const SizedBox(height: 2),
-          const Text(
-            'Choose where your contribution makes a direct impact',
-            style: TextStyle(color: AppColors.muted, fontSize: 11.5),
-          ),
-          const SizedBox(height: 10),
-
-          ..._causes.map((c) {
-            final title = c['title'] as String;
-            final desc = c['desc'] as String;
-            final icon = c['icon'] as IconData;
-            final badge = c['badge'] as String;
-            final isSelected = _selectedCategory == title;
-
-            return Container(
-              margin: const EdgeInsets.only(bottom: 9),
-              decoration: BoxDecoration(
-                color: isSelected ? const Color(0xFFF9F6ED) : Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isSelected ? AppColors.heritageGold : AppColors.line,
-                  width: isSelected ? 1.8 : 1.0,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: isSelected
-                        ? const Color(0x18C9A24B)
-                        : const Color(0x060B1F3A),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () => setState(() => _selectedCategory = title),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: isSelected
-                                ? AppColors.deepNavy
-                                : const Color(0xFFF7F4EA),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(
-                            icon,
-                            color: isSelected
-                                ? AppColors.softGold
-                                : AppColors.deepNavy,
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      title,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 13.5,
-                                        color: isSelected
-                                            ? AppColors.deepNavy
-                                            : AppColors.charcoal,
-                                      ),
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 7,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.heritageGold.withAlpha(
-                                        35,
-                                      ),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      badge,
-                                      style: const TextStyle(
-                                        fontSize: 9.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.deepNavy,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                desc,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.muted,
-                                  height: 1.25,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            );
-          }),
-
-          const SizedBox(height: 12),
-
-          // Contribution Amount
+          // Select Cause (Item 10)
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -435,81 +500,199 @@ class _DonateViewState extends ConsumerState<DonateView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Select Contribution Amount (INR)',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 14,
-                    color: AppColors.deepNavy,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 10,
+                const Row(
                   children: [
-                    ..._quickAmounts.map((amt) {
-                      final isSelected = !_isCustom && _selectedAmount == amt;
-                      return ChoiceChip(
-                        label: Text(fmtCurrency(amt)),
-                        selected: isSelected,
-                        onSelected: (_) {
-                          setState(() {
-                            _isCustom = false;
-                            _selectedAmount = amt;
-                          });
-                        },
-                        selectedColor: AppColors.deepNavy,
-                        backgroundColor: const Color(0xFFF7F4EA),
-                        labelStyle: TextStyle(
-                          color: isSelected ? Colors.white : AppColors.deepNavy,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(
-                            color: isSelected
-                                ? AppColors.deepNavy
-                                : AppColors.heritageGold.withAlpha(120),
-                          ),
-                        ),
-                      );
-                    }),
-                    ChoiceChip(
-                      label: const Text('Custom Amount'),
-                      selected: _isCustom,
-                      onSelected: (_) => setState(() => _isCustom = true),
-                      selectedColor: AppColors.deepNavy,
-                      backgroundColor: const Color(0xFFF7F4EA),
-                      labelStyle: TextStyle(
-                        color: _isCustom ? Colors.white : AppColors.deepNavy,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(
-                          color: _isCustom
-                              ? AppColors.deepNavy
-                              : AppColors.heritageGold.withAlpha(120),
-                        ),
+                    Icon(
+                      Icons.volunteer_activism,
+                      color: AppColors.heritageGold,
+                      size: 20,
+                    ),
+                    SizedBox(width: 8),
+                    Text(
+                      'Cause of Fund',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                        color: AppColors.deepNavy,
                       ),
                     ),
                   ],
                 ),
-                if (_isCustom) ...[
-                  const SizedBox(height: 16),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _selectedCategory,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Select Cause *',
+                  ),
+                  items: _causeCategories.map((c) {
+                    return DropdownMenuItem(
+                      value: c,
+                      child: Text(
+                        c,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: (val) {
+                    if (val != null) {
+                      setState(() => _selectedCategory = val);
+                    }
+                  },
+                ),
+                if (_selectedCategory ==
+                    'Other (specify your own cause)') ...[
+                  const SizedBox(height: 12),
                   TextField(
-                    controller: _customAmountController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Enter Custom Amount (₹)',
-                      prefixText: '₹ ',
-                      prefixStyle: TextStyle(
+                    controller: _customCauseController,
+                    maxLength: 100,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      labelText: 'Specify your cause *',
+                      hintText: 'e.g. Centenary Robotics & Drone Innovation Lab',
+                      helperText:
+                          '${_customCauseController.text.length}/100 characters (3-100 required)',
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Contribution Amount (Item 11)
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.line),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x060B1F3A),
+                  blurRadius: 8,
+                  offset: Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(
+                      Icons.currency_rupee,
+                      color: AppColors.heritageGold,
+                      size: 20,
+                    ),
+                    SizedBox(width: 8),
+                    Text(
+                      'Contribution Amount',
+                      style: TextStyle(
                         fontWeight: FontWeight.w800,
+                        fontSize: 14,
                         color: AppColors.deepNavy,
                       ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Select a preset or enter your custom pledge amount',
+                  style: TextStyle(fontSize: 11, color: AppColors.muted),
+                ),
+                const SizedBox(height: 12),
+
+                // Preset amount tiles
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 10,
+                  children: _presetAmounts.map((preset) {
+                    final int amt = preset['amount'] as int;
+                    final String badge = preset['badge'] as String;
+                    final String display = preset['display'] as String;
+                    final isSelected = _selectedAmount == amt;
+
+                    return ChoiceChip(
+                      label: Text('$display ($badge)'),
+                      selected: isSelected,
+                      onSelected: (_) {
+                        setState(() {
+                          _selectedAmount = amt;
+                          _customAmountController.text =
+                              formatIndianNumber(amt);
+                        });
+                      },
+                      selectedColor: AppColors.deepNavy,
+                      backgroundColor: const Color(0xFFF7F4EA),
+                      labelStyle: TextStyle(
+                        color: isSelected ? Colors.white : AppColors.deepNavy,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: BorderSide(
+                          color: isSelected
+                              ? AppColors.deepNavy
+                              : AppColors.heritageGold.withAlpha(120),
+                          width: isSelected ? 1.6 : 1.0,
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _customAmountController,
+                  keyboardType: TextInputType.number,
+                  onChanged: _onAmountChanged,
+                  decoration: const InputDecoration(
+                    labelText: 'Pledge Amount (INR) *',
+                    prefixText: '₹ ',
+                    prefixStyle: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                      color: AppColors.deepNavy,
+                    ),
+                  ),
+                ),
+
+                if (_amountInWords.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFAF7EE),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: AppColors.heritageGold.withAlpha(100),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.record_voice_over_outlined,
+                          size: 15,
+                          color: AppColors.heritageGold,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '₹${formatIndianNumber(_parsedAmount)}: $_amountInWords',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.deepNavy,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],

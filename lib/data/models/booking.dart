@@ -7,15 +7,25 @@ class BookingRequest {
   final String purpose;
   final int personsLodging;
   final int numRooms;
-  final String visitorCategory; // Always 'D' for alumni
+  final String visitorCategory; // 'D'
   final String roomType; // 'standard' or 'suite'
   final DateTime arrivalAt;
   final DateTime departureAt;
-  final String
-  status; // 'pending', 'approved', 'rejected', 'completed', 'cancelled'
+  final String status; // 'submitted', 'pending_edc', 'pending_dean', 'dean_approved', 'confirmed', 'rejected_by_edc', 'rejected_by_dean', 'cancelled_by_user', 'checked_in', 'checked_out'
   final String? roomNumber;
   final String? rejectionReason;
   final DateTime createdAt;
+  final String facilityType; // 'edc' or 'senior_academic_hostel'
+  final String bookedForType; // 'self' or 'other'
+  final String? guestName;
+  final String? guestEmail;
+  final String? guestPhone;
+  final String? guestRelationship;
+  final String? bookingCause;
+  final String? guestIdType;
+  final String? guestIdNumber;
+  final String? reportingDateTime;
+  final String? reportingInstructions;
 
   const BookingRequest({
     required this.id,
@@ -34,25 +44,73 @@ class BookingRequest {
     this.roomNumber,
     this.rejectionReason,
     required this.createdAt,
+    this.facilityType = 'edc',
+    this.bookedForType = 'self',
+    this.guestName,
+    this.guestEmail,
+    this.guestPhone,
+    this.guestRelationship,
+    this.bookingCause,
+    this.guestIdType,
+    this.guestIdNumber,
+    this.reportingDateTime,
+    this.reportingInstructions,
   });
+
+  bool get isBookedForSomeoneElse =>
+      bookedForType == 'other' || bookedForType == 'someone_else';
+
+  bool get isSah =>
+      facilityType == 'sah' || facilityType == 'senior_academic_hostel';
+
+  String get facilityName => isSah
+      ? 'Senior Academic Hostel (SAH)'
+      : 'Executive Development Centre (EDC)';
+
+  bool get isConfirmed => status == 'confirmed' || status == 'approved';
+  bool get isPending => status == 'submitted' || status == 'pending_edc' || status == 'pending';
+  bool get isPendingDean => status == 'pending_dean';
+  bool get isDeanApproved => status == 'dean_approved';
+  bool get isRejected => status.contains('rejected');
+  bool get isCancelled => status.contains('cancelled');
+
+  int get stageIndex {
+    if (status == 'submitted') return 1;
+    if (status == 'pending_edc' || status == 'pending') return 2;
+    if (status == 'pending_dean') return 3;
+    if (status == 'dean_approved') return 3;
+    if (status == 'confirmed' || status == 'approved' || status == 'checked_in' || status == 'checked_out') return 4;
+    return 1;
+  }
 
   factory BookingRequest.fromMap(Map<String, dynamic> m) => BookingRequest(
     id: m['id'] as String,
-    reference: m['reference'] as String,
-    visitorName: m['visitor_name'] as String,
-    mobile: m['mobile'] as String,
+    reference: m['reference'] as String? ?? 'EDC-REF',
+    visitorName: m['visitor_name'] as String? ?? 'Alumnus',
+    mobile: m['mobile'] as String? ?? '',
     email: m['email'] as String?,
-    purpose: m['purpose'] as String,
-    personsLodging: m['persons_lodging'] as int? ?? 1,
-    numRooms: m['num_rooms'] as int? ?? 1,
+    purpose: m['purpose'] as String? ?? 'Official',
+    personsLodging: (m['persons_lodging'] as num?)?.toInt() ?? 1,
+    numRooms: (m['num_rooms'] as num?)?.toInt() ?? 1,
     visitorCategory: m['visitor_category'] as String? ?? 'D',
     roomType: m['room_type'] as String? ?? 'standard',
-    arrivalAt: DateTime.parse(m['arrival_at'] as String),
-    departureAt: DateTime.parse(m['departure_at'] as String),
-    status: m['status'] as String? ?? 'pending',
-    roomNumber: m['room_number'] as String?,
+    arrivalAt: DateTime.tryParse(m['arrival_at']?.toString() ?? '') ?? DateTime.now(),
+    departureAt: DateTime.tryParse(m['departure_at']?.toString() ?? '') ?? DateTime.now().add(const Duration(days: 2)),
+    status: m['status'] as String? ?? 'pending_edc',
+    roomNumber: m['room_number'] as String? ?? m['allotted_room_no'] as String?,
     rejectionReason: m['rejection_reason'] as String?,
-    createdAt: DateTime.parse(m['created_at'] as String),
+    createdAt: DateTime.tryParse(m['created_at']?.toString() ?? '') ?? DateTime.now(),
+    facilityType: m['facility_type'] as String? ?? 'edc',
+    bookedForType: m['booked_for_type'] as String? ?? 'self',
+    guestName: m['guest_name'] as String?,
+    guestEmail: m['guest_email'] as String?,
+    guestPhone: m['guest_phone'] as String?,
+    guestRelationship: m['guest_relationship'] as String?,
+    bookingCause: m['booking_cause'] as String?,
+    guestIdType: m['guest_id_type'] as String?,
+    guestIdNumber: m['guest_id_number'] as String?,
+    reportingDateTime: m['reporting_date_time'] as String?,
+    reportingInstructions: m['reporting_instructions'] as String?,
   );
 }
 

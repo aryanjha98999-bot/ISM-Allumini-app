@@ -15,15 +15,14 @@ class LoginView extends ConsumerStatefulWidget {
 
 class _LoginViewState extends ConsumerState<LoginView> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
+  final _identifierController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscure = true;
   bool _loading = false;
-  bool _otpMode = false;
 
   @override
   void dispose() {
-    _emailController.dispose();
+    _identifierController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -34,24 +33,12 @@ class _LoginViewState extends ConsumerState<LoginView> {
 
     try {
       final repo = ref.read(authRepoProvider);
-      if (_otpMode) {
-        await repo.signInWithOtp(_emailController.text);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Verification code sent to your email!'),
-            ),
-          );
-          _showOtpDialog();
-        }
-      } else {
-        await repo.signInWithPassword(
-          _emailController.text,
-          _passwordController.text,
-        );
-        ref.invalidate(alumniProfileProvider);
-        if (mounted) context.go('/home');
-      }
+      await repo.signInWithPassword(
+        _identifierController.text.trim(),
+        _passwordController.text,
+      );
+      ref.invalidate(alumniProfileProvider);
+      if (mounted) context.go('/home');
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -64,75 +51,6 @@ class _LoginViewState extends ConsumerState<LoginView> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
-  }
-
-  void _showOtpDialog() {
-    final tokenController = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            Icon(Icons.shield_outlined, color: AppColors.heritageGold),
-            SizedBox(width: 10),
-            Text('Enter Verification Code'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Enter the 6-digit OTP sent to your registered institute email address.',
-              style: TextStyle(fontSize: 13, color: AppColors.muted),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: tokenController,
-              keyboardType: TextInputType.number,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: '6-digit Token',
-                prefixIcon: Icon(Icons.password),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.deepNavy),
-            onPressed: () async {
-              Navigator.pop(ctx);
-              setState(() => _loading = true);
-              try {
-                await ref
-                    .read(authRepoProvider)
-                    .verifyOtp(_emailController.text, tokenController.text);
-                ref.invalidate(alumniProfileProvider);
-                if (mounted) context.go('/home');
-              } catch (e) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      backgroundColor: AppColors.error,
-                      content: Text('OTP Failed: $e'),
-                    ),
-                  );
-                }
-              } finally {
-                if (mounted) setState(() => _loading = false);
-              }
-            },
-            child: const Text('Verify & Enter'),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
@@ -151,6 +69,7 @@ class _LoginViewState extends ConsumerState<LoginView> {
                 'assets/branding/logo.png',
                 width: 380,
                 height: 380,
+                errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
               ),
             ),
           ),
@@ -188,11 +107,9 @@ class _LoginViewState extends ConsumerState<LoginView> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                _otpMode
-                                    ? 'OTP Verification'
-                                    : 'Welcome Alumnus',
-                                style: const TextStyle(
+                              const Text(
+                                'Welcome Alumnus',
+                                style: TextStyle(
                                   fontWeight: FontWeight.w800,
                                   fontSize: 20,
                                   color: AppColors.deepNavy,
@@ -201,7 +118,7 @@ class _LoginViewState extends ConsumerState<LoginView> {
                               ),
                               const SizedBox(height: 4),
                               const Text(
-                                'Sign in to access EDC stays, alumni circulars & centenary activities.',
+                                'Sign in using your email ID, registered mobile number, or verified alternate email.',
                                 style: TextStyle(
                                   color: AppColors.muted,
                                   fontSize: 12.5,
@@ -210,86 +127,95 @@ class _LoginViewState extends ConsumerState<LoginView> {
                               ),
                               const SizedBox(height: 22),
                               TextFormField(
-                                controller: _emailController,
+                                controller: _identifierController,
                                 keyboardType: TextInputType.emailAddress,
+                                autofillHints: const [
+                                  AutofillHints.username,
+                                  AutofillHints.email,
+                                  AutofillHints.telephoneNumber,
+                                ],
                                 decoration: const InputDecoration(
-                                  labelText: 'Registered Institute Email',
+                                  labelText: 'Email ID or Mobile Number',
+                                  hintText: 'e.g. name@example.com or +919876543210',
                                   prefixIcon: Icon(
-                                    Icons.email_outlined,
+                                    Icons.person_outline,
                                     color: AppColors.deepNavy,
                                   ),
                                 ),
-                                validator: (v) =>
-                                    (v == null || !v.contains('@'))
-                                    ? 'Enter a valid email'
-                                    : null,
+                                validator: (v) {
+                                  final val = v?.trim() ?? '';
+                                  if (val.isEmpty) {
+                                    return 'Please enter your email ID or mobile number';
+                                  }
+                                  return null;
+                                },
                               ),
                               const SizedBox(height: 16),
-                              if (!_otpMode) ...[
-                                TextFormField(
-                                  controller: _passwordController,
-                                  obscureText: _obscure,
-                                  decoration: InputDecoration(
-                                    labelText: 'Password',
-                                    prefixIcon: const Icon(
-                                      Icons.lock_outline,
-                                      color: AppColors.deepNavy,
-                                    ),
-                                    suffixIcon: IconButton(
-                                      icon: Icon(
-                                        _obscure
-                                            ? Icons.visibility
-                                            : Icons.visibility_off,
-                                      ),
-                                      onPressed: () =>
-                                          setState(() => _obscure = !_obscure),
-                                    ),
+                              TextFormField(
+                                controller: _passwordController,
+                                obscureText: _obscure,
+                                autofillHints: const [AutofillHints.password],
+                                decoration: InputDecoration(
+                                  labelText: 'Password',
+                                  prefixIcon: const Icon(
+                                    Icons.lock_outline,
+                                    color: AppColors.deepNavy,
                                   ),
-                                  validator: (v) => (v == null || v.isEmpty)
-                                      ? 'Enter your password'
-                                      : null,
+                                  suffixIcon: IconButton(
+                                    icon: Icon(
+                                      _obscure
+                                          ? Icons.visibility
+                                          : Icons.visibility_off,
+                                    ),
+                                    onPressed: () =>
+                                        setState(() => _obscure = !_obscure),
+                                  ),
                                 ),
-                                const SizedBox(height: 8),
-                                Align(
-                                  alignment: Alignment.centerRight,
-                                  child: TextButton(
-                                    onPressed: () async {
-                                      final email = _emailController.text;
-                                      final messenger = ScaffoldMessenger.of(
-                                        context,
-                                      );
-                                      if (email.isEmpty) {
-                                        messenger.showSnackBar(
-                                          const SnackBar(
-                                            content: Text(
-                                              'Please enter your email above first.',
-                                            ),
-                                          ),
-                                        );
-                                        return;
-                                      }
-                                      await ref
-                                          .read(authRepoProvider)
-                                          .resetPassword(email);
+                                validator: (v) => (v == null || v.isEmpty)
+                                    ? 'Enter your password'
+                                    : null,
+                                onFieldSubmitted: (_) => _submit(),
+                              ),
+                              const SizedBox(height: 8),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: TextButton(
+                                  onPressed: () async {
+                                    final id = _identifierController.text.trim();
+                                    final messenger = ScaffoldMessenger.of(
+                                      context,
+                                    );
+                                    if (id.isEmpty || !id.contains('@')) {
                                       messenger.showSnackBar(
                                         const SnackBar(
                                           content: Text(
-                                            'Password reset link sent to your email!',
+                                            'Please enter your registered email address above first.',
                                           ),
                                         ),
                                       );
-                                    },
-                                    child: const Text(
-                                      'Forgot password?',
-                                      style: TextStyle(
-                                        color: AppColors.deepNavy,
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 12.5,
+                                      return;
+                                    }
+                                    await ref
+                                        .read(authRepoProvider)
+                                        .resetPassword(id);
+                                    messenger.showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Password reset link sent to your email!',
+                                        ),
                                       ),
+                                    );
+                                  },
+                                  child: const Text(
+                                    'Forgot password?',
+                                    style: TextStyle(
+                                      color: AppColors.deepNavy,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 12.5,
                                     ),
                                   ),
                                 ),
-                              ],
+                              ),
                               const SizedBox(height: 16),
                               SizedBox(
                                 width: double.infinity,
@@ -311,32 +237,13 @@ class _LoginViewState extends ConsumerState<LoginView> {
                                             color: Colors.white,
                                           ),
                                         )
-                                      : Text(
-                                          _otpMode
-                                              ? 'Request Secure OTP'
-                                              : 'Sign In',
-                                          style: const TextStyle(
+                                      : const Text(
+                                          'Sign In',
+                                          style: TextStyle(
                                             fontWeight: FontWeight.w700,
                                             fontSize: 15,
                                           ),
                                         ),
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Center(
-                                child: TextButton(
-                                  onPressed: () =>
-                                      setState(() => _otpMode = !_otpMode),
-                                  child: Text(
-                                    _otpMode
-                                        ? 'Sign in with Password instead'
-                                        : 'Sign in with OTP instead',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.deepNavy,
-                                      fontSize: 13,
-                                    ),
-                                  ),
                                 ),
                               ),
                             ],

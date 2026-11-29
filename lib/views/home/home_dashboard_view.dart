@@ -279,7 +279,7 @@ class HomeDashboardView extends ConsumerWidget {
   Widget _buildHeroPassportCard(BuildContext context, AlumniProfile profile) {
     return AlumniMembershipCard(
       fullName: profile.fullName,
-      department: profile.departmentName ?? 'IIT (ISM) Dhanbad',
+      department: profile.degreeDisplay,
       batchYear: profile.batchYear,
       admissionNo: profile.admissionNo,
       isVerified: profile.isVerified,

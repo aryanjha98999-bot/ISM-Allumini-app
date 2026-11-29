@@ -7,6 +7,7 @@ import '../../core/widgets/common.dart';
 import '../../core/providers.dart';
 import '../../data/models/booking.dart';
 import '../../data/models/alumni_profile.dart';
+import '../../data/services/receipt_pdf_service.dart';
 import '../../core/utils/formatters.dart';
 
 class BookingPortalView extends ConsumerStatefulWidget {
@@ -20,10 +21,12 @@ class _BookingPortalViewState extends ConsumerState<BookingPortalView>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
 
-  // Stepper state: 1 = Room & Dates, 2 = Guests & Purpose, 3 = Review & Submit
+  // Stepper state: 1 = Facility & Dates, 2 = Guests & Purpose, 3 = Review & Submit
   int _bookingStep = 1;
 
   // Form state
+  String _facilityType = 'edc'; // 'edc' or 'sah'
+  String _bookedForType = 'myself'; // 'myself' or 'someone_else'
   DateTime _arrival = DateTime.now().add(const Duration(days: 2));
   DateTime _departure = DateTime.now().add(const Duration(days: 4));
   int _rooms = 1;
@@ -31,16 +34,31 @@ class _BookingPortalViewState extends ConsumerState<BookingPortalView>
   String _roomType = 'standard'; // 'standard' or 'suite'
   String _purpose = 'reunion';
   final _notesController = TextEditingController();
+
+  // Guest details (when booking for someone else)
+  final _guestNameController = TextEditingController();
+  final _guestEmailController = TextEditingController();
+  final _guestPhoneController = TextEditingController();
+  String _guestRelationship = 'Spouse';
+  final _bookingCauseController = TextEditingController();
+  String _guestIdType = 'Aadhaar';
+  final _guestIdNumberController = TextEditingController();
+  bool _consentAccepted = false;
+
   TariffEstimate? _estimate;
   bool _calculating = false;
   bool _submitting = false;
 
   bool get _hasUnsavedInput =>
       _notesController.text.trim().isNotEmpty ||
+      _guestNameController.text.trim().isNotEmpty ||
+      _bookingCauseController.text.trim().isNotEmpty ||
       _rooms != 1 ||
       _persons != 1 ||
       _roomType != 'standard' ||
-      _purpose != 'reunion';
+      _purpose != 'reunion' ||
+      _facilityType != 'edc' ||
+      _bookedForType != 'myself';
 
   @override
   void initState() {
@@ -56,6 +74,11 @@ class _BookingPortalViewState extends ConsumerState<BookingPortalView>
   void dispose() {
     _tabController.dispose();
     _notesController.dispose();
+    _guestNameController.dispose();
+    _guestEmailController.dispose();
+    _guestPhoneController.dispose();
+    _bookingCauseController.dispose();
+    _guestIdNumberController.dispose();
     super.dispose();
   }
 
@@ -180,6 +203,59 @@ class _BookingPortalViewState extends ConsumerState<BookingPortalView>
       return;
     }
 
+    if (_bookedForType == 'someone_else') {
+      if (_guestNameController.text.trim().isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: AppColors.error,
+            content: Text('Please enter guest full name.'),
+          ),
+        );
+        return;
+      }
+      if (!_guestEmailController.text.contains('@') ||
+          !_guestEmailController.text.contains('.')) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: AppColors.error,
+            content: Text('Please enter a valid guest email.'),
+          ),
+        );
+        return;
+      }
+      if (_guestPhoneController.text.trim().length < 10) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: AppColors.error,
+            content: Text('Please enter a 10-digit guest mobile number.'),
+          ),
+        );
+        return;
+      }
+      if (_bookingCauseController.text.trim().length < 10) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: AppColors.error,
+            content: Text(
+              'Please describe the cause/purpose (at least 10 characters).',
+            ),
+          ),
+        );
+        return;
+      }
+      if (!_consentAccepted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: AppColors.error,
+            content: Text(
+              'Please confirm responsibility for guest conduct on campus.',
+            ),
+          ),
+        );
+        return;
+      }
+    }
+
     AlumniProfile? profile;
     try {
       profile = await ref.read(alumniProfileProvider.future);
@@ -212,6 +288,28 @@ class _BookingPortalViewState extends ConsumerState<BookingPortalView>
         roomType: _roomType,
         arrivalAt: _arrival,
         departureAt: _departure,
+        facilityType: _facilityType,
+        bookedForType: _bookedForType,
+        guestName: _bookedForType == 'someone_else'
+            ? _guestNameController.text.trim()
+            : null,
+        guestEmail: _bookedForType == 'someone_else'
+            ? _guestEmailController.text.trim().toLowerCase()
+            : null,
+        guestPhone: _bookedForType == 'someone_else'
+            ? _guestPhoneController.text.trim()
+            : null,
+        guestRelationship: _bookedForType == 'someone_else'
+            ? _guestRelationship
+            : null,
+        bookingCause: _bookedForType == 'someone_else'
+            ? _bookingCauseController.text.trim()
+            : null,
+        guestIdType: _bookedForType == 'someone_else' ? _guestIdType : null,
+        guestIdNumber: _bookedForType == 'someone_else'
+            ? _guestIdNumberController.text.trim()
+            : null,
+        notes: _notesController.text.trim(),
       );
 
       ref.invalidate(myBookingsProvider);
@@ -221,6 +319,12 @@ class _BookingPortalViewState extends ConsumerState<BookingPortalView>
         setState(() {
           _bookingStep = 1;
           _notesController.clear();
+          _guestNameController.clear();
+          _guestEmailController.clear();
+          _guestPhoneController.clear();
+          _bookingCauseController.clear();
+          _guestIdNumberController.clear();
+          _consentAccepted = false;
         });
         _showBookingSuccessModal(b);
       }
@@ -550,7 +654,7 @@ class _BookingPortalViewState extends ConsumerState<BookingPortalView>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text(
-          'Step 1: Select Room Preference',
+          'Step 1: Choose Facility & Room',
           style: TextStyle(
             fontWeight: FontWeight.w800,
             fontSize: 14.5,
@@ -559,6 +663,52 @@ class _BookingPortalViewState extends ConsumerState<BookingPortalView>
           ),
         ),
         const SizedBox(height: 8),
+
+        // Facility Selection Cards
+        Row(
+          children: [
+            Expanded(
+              child: _FacilitySelectionCard(
+                title: 'Executive Development Centre',
+                code: 'EDC',
+                subtitle:
+                    'Comfortable campus stay for alumni, families & visitors',
+                icon: Icons.hotel,
+                isSelected: _facilityType == 'edc',
+                onTap: () {
+                  setState(() => _facilityType = 'edc');
+                  _recalculateTariff();
+                },
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _FacilitySelectionCard(
+                title: 'Senior Academic Hostel',
+                code: 'SAH',
+                subtitle:
+                    'Premium accommodation for visiting senior alumni & dignitaries',
+                icon: Icons.domain,
+                isSelected: _facilityType == 'sah',
+                onTap: () {
+                  setState(() => _facilityType = 'sah');
+                  _recalculateTariff();
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        const Text(
+          'Room Preference',
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 13,
+            color: AppColors.deepNavy,
+          ),
+        ),
+        const SizedBox(height: 6),
         Row(
           children: [
             Expanded(
@@ -788,6 +938,256 @@ class _BookingPortalViewState extends ConsumerState<BookingPortalView>
         ),
         const SizedBox(height: 10),
 
+        // SEGMENTED CONTROL: Myself vs Someone Else
+        Container(
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: const Color(0xFFF3EFE6),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          padding: const EdgeInsets.all(4),
+          child: Row(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => setState(() => _bookedForType = 'myself'),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      color: _bookedForType == 'myself'
+                          ? AppColors.deepNavy
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      'Booking for Myself',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                        color: _bookedForType == 'myself'
+                            ? Colors.white
+                            : AppColors.deepNavy,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => setState(() => _bookedForType = 'someone_else'),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      color: _bookedForType == 'someone_else'
+                          ? AppColors.deepNavy
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      'Booking for Someone Else',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                        color: _bookedForType == 'someone_else'
+                            ? Colors.white
+                            : AppColors.deepNavy,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // GUEST DETAILS CARD (if booked for someone else)
+        if (_bookedForType == 'someone_else') ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: AppColors.heritageGold.withAlpha(160),
+                width: 1.2,
+              ),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x08C9A24B),
+                  blurRadius: 8,
+                  offset: Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(
+                      Icons.person_pin,
+                      color: AppColors.heritageGold,
+                      size: 20,
+                    ),
+                    SizedBox(width: 8),
+                    Text(
+                      'Guest Details',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                        color: AppColors.deepNavy,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _guestNameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Guest Full Name *',
+                    hintText: 'e.g. Ramesh Kumar',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _guestEmailController,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: const InputDecoration(
+                          labelText: 'Guest Email ID *',
+                          hintText: 'guest@example.com',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _guestPhoneController,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(
+                          labelText: 'Guest Mobile *',
+                          hintText: '10-digit number',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: _guestRelationship,
+                  decoration: const InputDecoration(
+                    labelText: 'Relationship to Alumnus *',
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'Spouse', child: Text('Spouse')),
+                    DropdownMenuItem(value: 'Child', child: Text('Child')),
+                    DropdownMenuItem(value: 'Parent', child: Text('Parent')),
+                    DropdownMenuItem(value: 'Sibling', child: Text('Sibling')),
+                    DropdownMenuItem(
+                      value: 'Colleague',
+                      child: Text('Colleague'),
+                    ),
+                    DropdownMenuItem(value: 'Friend', child: Text('Friend')),
+                    DropdownMenuItem(
+                      value: 'Guest / Other',
+                      child: Text('Guest / Other'),
+                    ),
+                  ],
+                  onChanged: (v) =>
+                      setState(() => _guestRelationship = v ?? 'Guest / Other'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _bookingCauseController,
+                  maxLines: 2,
+                  maxLength: 300,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: 'Stated Cause / Purpose for Guest Stay *',
+                    hintText:
+                        'State specific reason for visiting campus (10-300 characters)',
+                    helperText:
+                        '${_bookingCauseController.text.length}/300 characters',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: _guestIdType,
+                        decoration: const InputDecoration(
+                          labelText: 'Identity Proof Type',
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'Aadhaar',
+                            child: Text('Aadhaar'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'Passport',
+                            child: Text('Passport'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'Voter ID',
+                            child: Text('Voter ID'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'Driving Licence',
+                            child: Text('Driving Licence'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'PAN Card',
+                            child: Text('PAN Card'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'Other',
+                            child: Text('Other'),
+                          ),
+                        ],
+                        onChanged: (v) =>
+                            setState(() => _guestIdType = v ?? 'Aadhaar'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _guestIdNumberController,
+                        decoration: const InputDecoration(
+                          labelText: 'ID Number',
+                          hintText: 'e.g. XXXX-XXXX-1234',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text(
+                    'I confirm that I am booking accommodation on behalf of this guest and take responsibility for their conduct during their stay at IIT (ISM) Dhanbad.',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.deepNavy,
+                    ),
+                  ),
+                  value: _consentAccepted,
+                  onChanged: (v) =>
+                      setState(() => _consentAccepted = v ?? false),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -924,6 +1324,60 @@ class _BookingPortalViewState extends ConsumerState<BookingPortalView>
                   padding: const EdgeInsets.symmetric(vertical: 12),
                 ),
                 onPressed: () {
+                  if (_bookedForType == 'someone_else') {
+                    if (_guestNameController.text.trim().isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          backgroundColor: AppColors.error,
+                          content: Text('Please enter guest full name.'),
+                        ),
+                      );
+                      return;
+                    }
+                    if (!_guestEmailController.text.contains('@') ||
+                        !_guestEmailController.text.contains('.')) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          backgroundColor: AppColors.error,
+                          content: Text('Please enter a valid guest email.'),
+                        ),
+                      );
+                      return;
+                    }
+                    if (_guestPhoneController.text.trim().length < 10) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          backgroundColor: AppColors.error,
+                          content: Text(
+                            'Please enter a 10-digit guest mobile number.',
+                          ),
+                        ),
+                      );
+                      return;
+                    }
+                    if (_bookingCauseController.text.trim().length < 10) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          backgroundColor: AppColors.error,
+                          content: Text(
+                            'Please describe the cause/purpose (at least 10 characters).',
+                          ),
+                        ),
+                      );
+                      return;
+                    }
+                    if (!_consentAccepted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          backgroundColor: AppColors.error,
+                          content: Text(
+                            'Please confirm responsibility for guest conduct.',
+                          ),
+                        ),
+                      );
+                      return;
+                    }
+                  }
                   _recalculateTariff();
                   setState(() => _bookingStep = 3);
                 },
@@ -948,6 +1402,13 @@ class _BookingPortalViewState extends ConsumerState<BookingPortalView>
 
   // STEP 3: Review & Submit
   Widget _buildStep3ReviewAndSubmit() {
+    final facilityLabel = _facilityType == 'sah'
+        ? 'Senior Academic Hostel (SAH)'
+        : 'Executive Development Centre (EDC)';
+    final bookedForLabel = _bookedForType == 'someone_else'
+        ? 'Guest (${_guestNameController.text.trim()} · $_guestRelationship)'
+        : 'Alumnus (Myself)';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -973,6 +1434,10 @@ class _BookingPortalViewState extends ConsumerState<BookingPortalView>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              _buildReviewRow('Campus Facility', facilityLabel),
+              const Divider(height: 14),
+              _buildReviewRow('Booked For', bookedForLabel),
+              const Divider(height: 14),
               _buildReviewRow(
                 'Room Preference',
                 _roomType == 'suite' ? 'Executive Suite' : 'Standard Deluxe',
@@ -989,6 +1454,14 @@ class _BookingPortalViewState extends ConsumerState<BookingPortalView>
               ),
               const Divider(height: 14),
               _buildReviewRow('Purpose', _purpose.toUpperCase()),
+              if (_bookedForType == 'someone_else' &&
+                  _bookingCauseController.text.trim().isNotEmpty) ...[
+                const Divider(height: 14),
+                _buildReviewRow(
+                  'Stated Cause',
+                  _bookingCauseController.text.trim(),
+                ),
+              ],
             ],
           ),
         ),
@@ -1018,17 +1491,19 @@ class _BookingPortalViewState extends ConsumerState<BookingPortalView>
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Row(
+                  Row(
                     children: [
-                      Icon(
+                      const Icon(
                         Icons.receipt_long,
                         color: AppColors.deepNavy,
                         size: 18,
                       ),
-                      SizedBox(width: 6),
+                      const SizedBox(width: 6),
                       Text(
-                        'Official EDC Tariff Quote',
-                        style: TextStyle(
+                        _facilityType == 'sah'
+                            ? 'Official SAH Tariff Quote'
+                            : 'Official EDC Tariff Quote',
+                        style: const TextStyle(
                           fontWeight: FontWeight.w800,
                           fontSize: 14,
                           color: AppColors.deepNavy,
@@ -1122,11 +1597,11 @@ class _BookingPortalViewState extends ConsumerState<BookingPortalView>
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
+                          const Text(
                             'Total Estimated Payable:',
                             style: TextStyle(
                               fontWeight: FontWeight.w800,
@@ -1135,8 +1610,10 @@ class _BookingPortalViewState extends ConsumerState<BookingPortalView>
                             ),
                           ),
                           Text(
-                            'Payable upon check-in at EDC Reception',
-                            style: TextStyle(
+                            _facilityType == 'sah'
+                                ? 'Payable upon check-in at SAH Reception'
+                                : 'Payable upon check-in at EDC Reception',
+                            style: const TextStyle(
                               fontSize: 10,
                               color: AppColors.muted,
                             ),
@@ -1644,15 +2121,156 @@ class _ModalTimelineItem extends StatelessWidget {
   }
 }
 
-class _PrestigeBookingCard extends StatelessWidget {
+class _FacilitySelectionCard extends StatelessWidget {
+  const _FacilitySelectionCard({
+    required this.title,
+    required this.code,
+    required this.subtitle,
+    required this.icon,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final String title;
+  final String code;
+  final String subtitle;
+  final IconData icon;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isGold = code == 'SAH';
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? (isGold ? const Color(0xFFFAF7EE) : const Color(0xFFF3F6FA))
+              : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isSelected
+                ? (isGold ? AppColors.heritageGold : AppColors.deepNavy)
+                : AppColors.line,
+            width: isSelected ? 2.0 : 1.0,
+          ),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: isGold
+                        ? const Color(0x18C9A24B)
+                        : const Color(0x180B1F3A),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Icon(
+                  icon,
+                  color: isSelected
+                      ? (isGold ? AppColors.heritageGold : AppColors.deepNavy)
+                      : AppColors.muted,
+                  size: 24,
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: isGold
+                        ? AppColors.heritageGold.withAlpha(40)
+                        : AppColors.deepNavy.withAlpha(25),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: isGold
+                          ? AppColors.heritageGold
+                          : AppColors.deepNavy,
+                      width: 0.8,
+                    ),
+                  ),
+                  child: Text(
+                    code,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 10.5,
+                      color: isGold
+                          ? const Color(0xFF8E6A1B)
+                          : AppColors.deepNavy,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              title,
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 12.5,
+                color: AppColors.deepNavy,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              subtitle,
+              style: const TextStyle(
+                fontSize: 10,
+                color: AppColors.muted,
+                height: 1.25,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PrestigeBookingCard extends StatefulWidget {
   const _PrestigeBookingCard({required this.booking, required this.onCancel});
 
   final BookingRequest booking;
   final VoidCallback onCancel;
 
   @override
+  State<_PrestigeBookingCard> createState() => _PrestigeBookingCardState();
+}
+
+class _PrestigeBookingCardState extends State<_PrestigeBookingCard> {
+  bool _downloadingPdf = false;
+
+  Future<void> _handleDownloadPdf() async {
+    setState(() => _downloadingPdf = true);
+    try {
+      await ReceiptPdfService.downloadAndShare(widget.booking);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.error,
+            content: Text('Failed to generate PDF: $e'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _downloadingPdf = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final isPending = booking.status == 'pending';
+    final b = widget.booking;
+    final isPending = b.isPending;
 
     return Container(
       decoration: BoxDecoration(
@@ -1674,50 +2292,290 @@ class _PrestigeBookingCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                booking.reference,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 13.5,
-                  color: AppColors.deepNavy,
-                ),
+              Row(
+                children: [
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: b.isSah
+                          ? AppColors.heritageGold.withAlpha(40)
+                          : AppColors.deepNavy.withAlpha(25),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: b.isSah
+                            ? AppColors.heritageGold
+                            : AppColors.deepNavy,
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Text(
+                      b.isSah ? 'SAH' : 'EDC',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 10.5,
+                        color: b.isSah
+                            ? const Color(0xFF8E6A1B)
+                            : AppColors.deepNavy,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    b.reference,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13.5,
+                      color: AppColors.deepNavy,
+                    ),
+                  ),
+                ],
               ),
-              StatusChip(booking.status),
+              StatusChip(b.status),
             ],
           ),
+          if (b.isBookedForSomeoneElse) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFAF7EE),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: AppColors.heritageGold.withAlpha(120),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.person_pin,
+                    size: 16,
+                    color: AppColors.heritageGold,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Guest Stay: ${b.guestName ?? 'Guest'} (${b.guestRelationship ?? 'Guest'})',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.deepNavy,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Text(
-            '${booking.numRooms} × ${booking.roomType.toUpperCase()} Room(s)',
+            '${b.numRooms} × ${b.roomType.toUpperCase()} Room(s) · ${b.facilityName}',
             style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
           ),
           const SizedBox(height: 4),
           Text(
-            'Stay: ${booking.arrivalAt.day}/${booking.arrivalAt.month} to ${booking.departureAt.day}/${booking.departureAt.month}',
+            'Stay: ${b.arrivalAt.day}/${b.arrivalAt.month} to ${b.departureAt.day}/${b.departureAt.month} (${b.departureAt.difference(b.arrivalAt).inDays} nights)',
             style: const TextStyle(fontSize: 12, color: AppColors.charcoal),
           ),
-          if (booking.roomNumber != null) ...[
+          if (b.roomNumber != null) ...[
             const SizedBox(height: 4),
             Text(
-              'Allotted Room: ${booking.roomNumber}',
+              'Allotted Room: ${b.roomNumber}',
               style: const TextStyle(
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w800,
                 color: AppColors.success,
                 fontSize: 12,
               ),
             ),
           ],
+          const SizedBox(height: 12),
+
+          // 4-STAGE PROGRESS TRACKER
+          _BookingStageTracker(booking: b),
+
+          if (b.isRejected) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: AppColors.tint(AppColors.error, 0.1),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: AppColors.tint(AppColors.error, 0.3),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.cancel_outlined,
+                    color: AppColors.error,
+                    size: 16,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      b.rejectionReason != null && b.rejectionReason!.isNotEmpty
+                          ? 'Rejection reason: ${b.rejectionReason}'
+                          : 'Requisition was declined by administration.',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.error,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          if (b.isConfirmed) ...[
+            const Divider(height: 20),
+            SizedBox(
+              width: double.infinity,
+              height: 40,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.deepNavy,
+                  side: const BorderSide(
+                    color: AppColors.heritageGold,
+                    width: 1.5,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onPressed: _downloadingPdf ? null : _handleDownloadPdf,
+                icon: _downloadingPdf
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(
+                        Icons.picture_as_pdf,
+                        size: 18,
+                        color: AppColors.heritageGold,
+                      ),
+                label: const Text(
+                  'Download Confirmation PDF',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ),
+            ),
+          ],
+
           if (isPending) ...[
             const Divider(height: 16),
             Align(
               alignment: Alignment.centerRight,
               child: TextButton(
-                onPressed: onCancel,
+                onPressed: widget.onCancel,
                 style: TextButton.styleFrom(foregroundColor: AppColors.error),
                 child: const Text('Cancel Request'),
               ),
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _BookingStageTracker extends StatelessWidget {
+  const _BookingStageTracker({required this.booking});
+
+  final BookingRequest booking;
+
+  @override
+  Widget build(BuildContext context) {
+    final stages = [
+      'Submitted',
+      'EDC Review',
+      'Dean Approval',
+      'Confirmed',
+    ];
+
+    final currentIdx = booking.stageIndex; // 1 to 4
+    final isRejected = booking.isRejected;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFBF9F5),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Row(
+        children: List.generate(stages.length * 2 - 1, (i) {
+          if (i.isOdd) {
+            // Connector line
+            final stepIndex = (i ~/ 2) + 1;
+            final isPassed = currentIdx > stepIndex && !isRejected;
+            return Expanded(
+              child: Container(
+                height: 2,
+                color: isPassed ? AppColors.heritageGold : AppColors.line,
+              ),
+            );
+          } else {
+            // Step dot & label
+            final stepIndex = (i ~/ 2) + 1;
+            final isDone = currentIdx >= stepIndex && !isRejected;
+            final isCurrent = currentIdx == stepIndex && !isRejected;
+
+            Color dotColor = AppColors.line;
+            Color textColor = AppColors.muted;
+
+            if (isRejected && stepIndex == currentIdx) {
+              dotColor = AppColors.error;
+              textColor = AppColors.error;
+            } else if (isDone) {
+              dotColor = isCurrent ? AppColors.deepNavy : AppColors.heritageGold;
+              textColor = AppColors.deepNavy;
+            }
+
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 18,
+                  height: 18,
+                  decoration: BoxDecoration(
+                    color: dotColor,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Center(
+                    child: isDone
+                        ? const Icon(Icons.check, size: 11, color: Colors.white)
+                        : isRejected && stepIndex == currentIdx
+                            ? const Icon(Icons.close, size: 11, color: Colors.white)
+                            : Text(
+                                '$stepIndex',
+                                style: const TextStyle(
+                                  fontSize: 9,
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  stages[i ~/ 2],
+                  style: TextStyle(
+                    fontSize: 8.5,
+                    fontWeight: isCurrent ? FontWeight.w800 : FontWeight.w500,
+                    color: textColor,
+                  ),
+                ),
+              ],
+            );
+          }
+        }),
       ),
     );
   }

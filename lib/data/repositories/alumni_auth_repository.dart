@@ -33,27 +33,48 @@ class AlumniAuthRepository {
   Stream<AuthState> get authStateChanges => _client.auth.onAuthStateChange;
   User? get currentUser => _client.auth.currentUser;
 
-  Future<void> signInWithPassword(String email, String password) async {
-    await _client.auth.signInWithPassword(
-      email: email.trim(),
-      password: password,
-    );
-  }
+  /// Sign in with password using primary email, registered mobile, or verified alternate email.
+  /// Failures return a generic "Invalid credentials" error without exposing identifier existence.
+  Future<void> signInWithPassword(String identifier, String password) async {
+    final cleanId = identifier.trim();
+    if (cleanId.isEmpty || password.isEmpty) {
+      throw Exception('Invalid credentials');
+    }
 
-  Future<void> signInWithOtp(String email) async {
-    await _client.auth.signInWithOtp(email: email.trim());
-  }
+    String loginEmail = cleanId;
 
-  Future<void> verifyOtp(String email, String token) async {
-    await _client.auth.verifyOTP(
-      email: email.trim(),
-      token: token.trim(),
-      type: OtpType.magiclink,
-    );
+    // Resolve identifier server-side (handles mobile numbers and verified alternate emails)
+    try {
+      final res = await _client.rpc(
+        'resolve_login_identifier',
+        params: {'p_identifier': cleanId},
+      );
+      if (res != null && res.toString().isNotEmpty) {
+        loginEmail = res.toString();
+      } else if (!cleanId.contains('@')) {
+        // If not an email and could not be resolved to a registered account, fail generically
+        throw Exception('Invalid credentials');
+      }
+    } catch (e) {
+      if (e.toString().contains('Invalid credentials')) rethrow;
+      // Fallback: try cleanId directly if RPC is unavailable
+    }
+
+    try {
+      await _client.auth.signInWithPassword(
+        email: loginEmail,
+        password: password,
+      );
+    } catch (_) {
+      throw Exception('Invalid credentials');
+    }
   }
 
   Future<void> resetPassword(String email) async {
-    await _client.auth.resetPasswordForEmail(email.trim());
+    await _client.auth.resetPasswordForEmail(
+      email.trim(),
+      redirectTo: 'iitism-alumni://auth/reset-password',
+    );
   }
 
   Future<void> signOut() async {
@@ -68,80 +89,39 @@ class AlumniAuthRepository {
     try {
       data = await _client
           .from('profiles')
-          .select('*')
+          .select('*, courses(name), branches(name)')
           .eq('id', user.id)
           .maybeSingle();
     } catch (_) {
-      // Safe fallback if profiles table query fails
+      try {
+        data = await _client
+            .from('profiles')
+            .select('*')
+            .eq('id', user.id)
+            .maybeSingle();
+      } catch (_) {}
+    }
+
+    if (data != null) {
+      return AlumniProfile.fromMap(data);
     }
 
     final meta = user.userMetadata ?? {};
-    final deptId = (data?['department_id'] ?? meta['department_id'])
-        ?.toString();
-    final deptObj = officialDepartments.firstWhere(
-      (d) =>
-          d.id == deptId ||
-          d.name.toLowerCase() == (deptId ?? '').toLowerCase(),
-      orElse: () =>
-          const Department(id: '', name: 'IIT (ISM) Dhanbad', code: 'ISM'),
-    );
-
-    int? batchYear;
-    final rawBatch = data?['batch_year'] ?? meta['batch_year'];
-    if (rawBatch is int) {
-      batchYear = rawBatch;
-    } else if (rawBatch != null) {
-      batchYear = int.tryParse(rawBatch.toString());
-    }
-
-    final fullName =
-        data?['full_name'] as String? ??
-        meta['full_name'] as String? ??
-        (user.email != null && user.email!.contains('@')
-            ? user.email!.split('@').first
-            : 'Alumnus');
-
     return AlumniProfile(
       id: user.id,
-      fullName: fullName,
-      email: user.email ?? data?['email'] as String? ?? '',
-      admissionNo:
-          data?['admission_no'] as String? ?? meta['admission_no'] as String?,
-      contactNo:
-          data?['contact_no'] as String? ?? meta['contact_no'] as String?,
-      whatsappNo:
-          data?['whatsapp_no'] as String? ?? meta['whatsapp_no'] as String?,
-      departmentId: deptId,
-      departmentName: deptObj.name,
-      batchYear: batchYear ?? 2020,
-      currentPosition:
-          data?['current_position'] as String? ??
-          meta['current_position'] as String? ??
-          'Alumnus',
-      organisation:
-          data?['organisation'] as String? ??
-          meta['organisation'] as String? ??
-          'IIT (ISM) Dhanbad',
-      addressLine:
-          data?['address_line'] as String? ??
-          meta['address_line'] as String? ??
-          'Dhanbad, Jharkhand',
-      city: data?['city'] as String? ?? meta['city'] as String? ?? 'Dhanbad',
-      state:
-          data?['state'] as String? ?? meta['state'] as String? ?? 'Jharkhand',
-      country:
-          data?['country'] as String? ?? meta['country'] as String? ?? 'India',
-      pincode:
-          data?['pincode'] as String? ?? meta['pincode'] as String? ?? '826004',
-      photoUrl: data?['photo_url'] as String? ?? meta['photo_url'] as String?,
-      verificationStatus:
-          data?['verification_status'] as String? ??
-          meta['verification_status'] as String? ??
-          'pending',
+      fullName: meta['full_name'] as String? ?? 'Alumnus',
+      email: user.email ?? '',
+      admissionNo: meta['admission_no'] as String?,
+      contactNo: meta['contact_no'] as String?,
+      whatsappNo: meta['whatsapp_no'] as String?,
+      batchYear: meta['batch_year'] as int?,
+      currentPosition: meta['current_position'] as String? ?? 'Alumnus',
+      organisation: meta['organisation'] as String? ?? 'IIT (ISM) Dhanbad',
+      verificationStatus: meta['verification_status'] as String? ?? 'pending',
     );
   }
 
-  // Authoritative fallback list of official IIT (ISM) Dhanbad departments
+  // Official Fallback Lists for offline or instantaneous rendering
   static const List<Department> officialDepartments = [
     Department(id: 'agl', name: 'Applied Geology', code: 'AGL'),
     Department(id: 'agp', name: 'Applied Geophysics', code: 'AGP'),
@@ -151,22 +131,10 @@ class AlumniAuthRepository {
     Department(id: 'cse', name: 'Computer Science & Engineering', code: 'CSE'),
     Department(id: 'ele', name: 'Electrical Engineering', code: 'ELE'),
     Department(id: 'ece', name: 'Electronics Engineering', code: 'ECE'),
-    Department(
-      id: 'ese',
-      name: 'Environmental Science & Engineering',
-      code: 'ESE',
-    ),
-    Department(
-      id: 'fmme',
-      name: 'Fuel, Minerals & Metallurgical Engineering',
-      code: 'FMME',
-    ),
+    Department(id: 'ese', name: 'Environmental Science & Engineering', code: 'ESE'),
+    Department(id: 'fmme', name: 'Fuel, Minerals & Metallurgical Engineering', code: 'FMME'),
     Department(id: 'hss', name: 'Humanities & Social Sciences', code: 'HSS'),
-    Department(
-      id: 'ms',
-      name: 'Management Studies & Industrial Engineering',
-      code: 'MS',
-    ),
+    Department(id: 'ms', name: 'Management Studies & Industrial Engineering', code: 'MS'),
     Department(id: 'mnc', name: 'Mathematics & Computing', code: 'M&C'),
     Department(id: 'mec', name: 'Mechanical Engineering', code: 'MEC'),
     Department(id: 'min', name: 'Mining Engineering', code: 'MIN'),
@@ -175,14 +143,53 @@ class AlumniAuthRepository {
     Department(id: 'phy', name: 'Physics', code: 'PHY'),
   ];
 
+  static const List<CourseItem> officialCourses = [
+    CourseItem(id: 'c1000000-0000-0000-0000-000000000001', name: 'B.Tech', code: 'BTECH', sortOrder: 1),
+    CourseItem(id: 'c1000000-0000-0000-0000-000000000002', name: 'M.Tech', code: 'MTECH', sortOrder: 2),
+    CourseItem(id: 'c1000000-0000-0000-0000-000000000003', name: 'B.Tech + M.Tech (Dual Degree)', code: 'DUAL', sortOrder: 3),
+    CourseItem(id: 'c1000000-0000-0000-0000-000000000004', name: 'Integrated M.Tech', code: 'INT_MTECH', sortOrder: 4),
+    CourseItem(id: 'c1000000-0000-0000-0000-000000000005', name: 'M.Sc.', code: 'MSC', sortOrder: 5),
+    CourseItem(id: 'c1000000-0000-0000-0000-000000000006', name: 'M.Sc. Tech.', code: 'MSC_TECH', sortOrder: 6),
+    CourseItem(id: 'c1000000-0000-0000-0000-000000000007', name: 'MBA', code: 'MBA', sortOrder: 7),
+    CourseItem(id: 'c1000000-0000-0000-0000-000000000008', name: 'Ph.D.', code: 'PHD', sortOrder: 8),
+    CourseItem(id: 'c1000000-0000-0000-0000-000000000009', name: 'Associateship / Diploma (Historical)', code: 'DIPLOMA', sortOrder: 9),
+    CourseItem(id: 'c1000000-0000-0000-0000-000000000010', name: 'Other course (not listed)', code: 'OTHER', sortOrder: 10),
+  ];
+
+  Future<List<CourseItem>> fetchCourses() async {
+    try {
+      final data = await _client
+          .from('courses')
+          .select('*')
+          .eq('is_active', true)
+          .order('sort_order');
+      final list = (data as List).map((m) => CourseItem.fromMap(m)).toList();
+      if (list.isNotEmpty) return list;
+    } catch (_) {}
+    return officialCourses;
+  }
+
+  Future<List<BranchItem>> fetchBranches(String courseId) async {
+    try {
+      final data = await _client
+          .from('branches')
+          .select('*')
+          .eq('course_id', courseId)
+          .eq('is_active', true)
+          .order('sort_order')
+          .order('name');
+      final list = (data as List).map((m) => BranchItem.fromMap(m)).toList();
+      if (list.isNotEmpty) return list;
+    } catch (_) {}
+    return [];
+  }
+
   Future<List<Department>> fetchDepartments() async {
     try {
       final data = await _client.from('departments').select('*').order('name');
       final list = (data as List).map((m) => Department.fromMap(m)).toList();
       if (list.isNotEmpty) return list;
-    } catch (_) {
-      // Schema cache or table pending; use authoritative official list
-    }
+    } catch (_) {}
     return officialDepartments;
   }
 
@@ -190,6 +197,8 @@ class AlumniAuthRepository {
     String? email,
     String? phone,
     String? admissionNo,
+    String? altEmail,
+    String? altPhone,
   }) async {
     try {
       final res = await _client.rpc(
@@ -201,17 +210,22 @@ class AlumniAuthRepository {
           'p_phone': phone != null && phone.trim().isNotEmpty
               ? Normalizers.normalizePhone(phone)
               : null,
-          'p_admission_no':
-              admissionNo != null && admissionNo.trim().isNotEmpty
-                  ? Normalizers.normalizeAdmissionNo(admissionNo)
-                  : null,
+          'p_admission_no': admissionNo != null && admissionNo.trim().isNotEmpty
+              ? Normalizers.normalizeAdmissionNo(admissionNo)
+              : null,
+          'p_alt_email': altEmail != null && altEmail.trim().isNotEmpty
+              ? Normalizers.normalizeEmail(altEmail)
+              : null,
+          'p_alt_phone': altPhone != null && altPhone.trim().isNotEmpty
+              ? Normalizers.normalizePhone(altPhone)
+              : null,
         },
       );
       if (res is Map<String, dynamic>) {
         return res;
       }
     } catch (_) {
-      // Offline or RPC fallback: query profiles directly
+      // Direct profiles query fallback
       try {
         if (email != null && email.trim().isNotEmpty) {
           final norm = Normalizers.normalizeEmail(email);
@@ -231,15 +245,16 @@ class AlumniAuthRepository {
           }
         }
         if (phone != null && phone.trim().isNotEmpty) {
-          final e164 = Normalizers.normalizePhone(phone);
+          final p = Normalizers.normalizePhone(phone);
           final rows = await _client
               .from('profiles')
               .select('id, email, contact_no, contact_e164')
-              .or('contact_e164.eq.$e164,contact_no.eq.${phone.trim()}')
+              .or('contact_e164.eq.$p,contact_no.eq.$p')
               .limit(1);
           if ((rows as List).isNotEmpty) {
-            final masked =
-                Normalizers.maskEmail(rows.first['email']?.toString());
+            final masked = rows.first['email'] != null
+                ? Normalizers.maskEmail(rows.first['email'])
+                : '•••••@email.com';
             return {
               'available': false,
               'code': 'PHONE_EXISTS',
@@ -297,6 +312,15 @@ class AlumniAuthRepository {
     required String contactNo,
     required String whatsappNo,
     String? departmentId,
+    String? courseId,
+    String? branchId,
+    String? courseCustom,
+    String? branchCustom,
+    String? branchYearsOffered,
+    String? altEmail,
+    String? altPhone,
+    bool isRetired = false,
+    int? retirementYear,
     int? batchYear,
     String? currentPosition,
     String? organisation,
@@ -311,12 +335,20 @@ class AlumniAuthRepository {
     final admNorm = Normalizers.normalizeAdmissionNo(admissionNo);
     final nameClean = Normalizers.normalizeName(fullName);
     final whatsappClean = Normalizers.normalizePhone(whatsappNo);
+    final altEmailNorm = altEmail != null && altEmail.trim().isNotEmpty
+        ? Normalizers.normalizeEmail(altEmail)
+        : null;
+    final altPhoneE164 = altPhone != null && altPhone.trim().isNotEmpty
+        ? Normalizers.normalizePhone(altPhone)
+        : null;
 
-    // Pre-check availability
+    // Check availability
     final avail = await checkAvailability(
       email: emailNorm,
       phone: phoneE164,
       admissionNo: admNorm,
+      altEmail: altEmailNorm,
+      altPhone: altPhoneE164,
     );
 
     if (avail['available'] == false) {
@@ -331,15 +363,44 @@ class AlumniAuthRepository {
       );
     }
 
-    final meta = {
+    final payload = {
+      // Both camelCase and snake_case supported
+      'email': emailNorm,
+      'password': password,
+      'fullName': nameClean,
       'full_name': nameClean,
+      'admissionNo': admNorm,
       'admission_no': admNorm,
+      'contactNo': phoneE164,
       'contact_no': phoneE164,
+      'whatsappNo': whatsappClean.isNotEmpty ? whatsappClean : phoneE164,
       'whatsapp_no': whatsappClean.isNotEmpty ? whatsappClean : phoneE164,
+      'departmentId': departmentId,
       'department_id': departmentId,
+      'courseId': courseId,
+      'course_id': courseId,
+      'branchId': branchId,
+      'branch_id': branchId,
+      'courseCustom': courseCustom?.trim(),
+      'course_custom': courseCustom?.trim(),
+      'branchCustom': branchCustom?.trim(),
+      'branch_custom': branchCustom?.trim(),
+      'branchYearsOffered': branchYearsOffered?.trim(),
+      'branch_years_offered': branchYearsOffered?.trim(),
+      'altEmail': altEmailNorm,
+      'alt_email': altEmailNorm,
+      'altPhone': altPhoneE164,
+      'alt_phone': altPhoneE164,
+      'isRetired': isRetired,
+      'is_retired': isRetired,
+      'retirementYear': retirementYear,
+      'retirement_year': retirementYear,
+      'batchYear': batchYear,
       'batch_year': batchYear,
+      'currentPosition': currentPosition?.trim(),
       'current_position': currentPosition?.trim(),
       'organisation': organisation?.trim(),
+      'addressLine': addressLine?.trim(),
       'address_line': addressLine?.trim(),
       'city': city?.trim(),
       'state': state?.trim(),
@@ -349,7 +410,7 @@ class AlumniAuthRepository {
       'verification_status': 'pending',
     };
 
-    // 1. Try edge function first (authoritative server-side check and atomic transaction)
+    // 1. Edge Function (authoritative atomic transaction and rollback)
     try {
       final url = Uri.parse(
         '${AppConfig.supabaseUrl}/functions/v1/alumni-register',
@@ -360,11 +421,7 @@ class AlumniAuthRepository {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer ${AppConfig.supabaseAnonKey}',
         },
-        body: jsonEncode({
-          'email': emailNorm,
-          'password': password,
-          ...meta,
-        }),
+        body: jsonEncode(payload),
       );
 
       final decoded = jsonDecode(res.body);
@@ -387,23 +444,27 @@ class AlumniAuthRepository {
     } on RegistrationException {
       rethrow;
     } catch (e) {
-      // If error was RegistrationException, rethrow
       if (e is RegistrationException) rethrow;
     }
 
     // 2. Direct Supabase Auth signUp fallback (INSERT ONLY, NEVER UPSERT)
-    // Check soft match on name + dept + batch
     String? possibleDuplicateOf;
     String duplicateReviewStatus = 'none';
 
-    if (departmentId != null && batchYear != null) {
+    if (batchYear != null) {
       try {
-        final matches = await _client
+        var query = _client
             .from('profiles')
-            .select('id, full_name')
-            .eq('department_id', departmentId)
+            .select('id, full_name, batch_year')
             .eq('batch_year', batchYear);
 
+        if (branchId != null) {
+          query = query.eq('branch_id', branchId);
+        } else if (departmentId != null) {
+          query = query.eq('department_id', departmentId);
+        }
+
+        final matches = await query;
         for (final m in matches as List) {
           final mName = m['full_name']?.toString() ?? '';
           if (Normalizers.nameMatchKey(mName) ==
@@ -419,7 +480,12 @@ class AlumniAuthRepository {
     final authRes = await _client.auth.signUp(
       email: emailNorm,
       password: password,
-      data: meta,
+      data: {
+        'full_name': nameClean,
+        'contact_no': phoneE164,
+        'admission_no': admNorm,
+        'role': 'alumni',
+      },
     );
 
     if (authRes.user == null) {
@@ -429,17 +495,46 @@ class AlumniAuthRepository {
       );
     }
 
+    final userId = authRes.user!.id;
+
     try {
-      // Must be an insert only - NEVER upsert, never overwrite
       await _client.from('profiles').insert({
-        'id': authRes.user!.id,
+        'id': userId,
+        'full_name': nameClean,
         'email': emailNorm,
         'email_normalized': emailNorm,
+        'contact_no': phoneE164,
         'contact_e164': phoneE164,
+        'whatsapp_no': whatsappClean,
+        'admission_no': admNorm,
         'admission_no_normalized': admNorm,
+        'alt_email': altEmailNorm,
+        'alt_email_normalized': altEmailNorm,
+        'alt_phone_e164': altPhoneE164,
+        'alt_email_verified': false,
+        'course_id': courseId,
+        'branch_id': branchId,
+        'course_custom': courseCustom?.trim(),
+        'branch_custom': branchCustom?.trim(),
+        'branch_years_offered': branchYearsOffered?.trim(),
+        'branch_review_status': (branchCustom != null || courseCustom != null)
+            ? 'pending'
+            : 'none',
+        'is_retired': isRetired,
+        'retirement_year': retirementYear,
+        'department_id': departmentId,
+        'batch_year': batchYear,
+        'current_position': currentPosition?.trim(),
+        'organisation': organisation?.trim(),
+        'address_line': addressLine?.trim(),
+        'city': city?.trim(),
+        'state': state?.trim(),
+        'country': country,
+        'pincode': pincode?.trim(),
+        'role': 'alumni',
+        'verification_status': 'pending',
         'possible_duplicate_of': possibleDuplicateOf,
         'duplicate_review_status': duplicateReviewStatus,
-        ...meta,
       });
     } on PostgrestException catch (pe) {
       if (pe.code == '23505' || pe.message.contains('unique')) {
@@ -473,7 +568,7 @@ class AlumniAuthRepository {
 
     return {
       'ok': true,
-      'userId': authRes.user?.id,
+      'userId': userId,
       'status': 'pending',
       'flagged': possibleDuplicateOf != null,
       'message': possibleDuplicateOf != null

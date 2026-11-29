@@ -49,6 +49,18 @@ final departmentsProvider = FutureProvider<List<Department>>((ref) async {
   return repo.fetchDepartments();
 });
 
+// Courses list
+final coursesProvider = FutureProvider<List<CourseItem>>((ref) async {
+  final repo = ref.watch(authRepoProvider);
+  return repo.fetchCourses();
+});
+
+// Branches by course ID
+final branchesProvider = FutureProvider.family<List<BranchItem>, String>((ref, courseId) async {
+  final repo = ref.watch(authRepoProvider);
+  return repo.fetchBranches(courseId);
+});
+
 // Featured Hero notices (for Carousel)
 final heroNoticesProvider = FutureProvider<List<Notice>>((ref) async {
   final repo = ref.watch(noticeRepoProvider);

@@ -142,10 +142,17 @@ class AlumniActivityRepository {
   Future<void> logDonationIntent({
     required String category,
     required num amount,
+    String? customCause,
   }) async {
     final uid = _client.auth.currentUser?.id;
     final now = DateTime.now();
     final refCode = 'DON-${now.millisecondsSinceEpoch.toString().substring(7)}';
+
+    final effectiveCause = (category == 'Other (specify your own cause)' &&
+            customCause != null &&
+            customCause.isNotEmpty)
+        ? customCause
+        : category;
 
     // 1. Save Activity locally
     final activity = ActivityItem(
@@ -153,7 +160,7 @@ class AlumniActivityRepository {
       actionType: 'donation_intent',
       title: 'Contribution Initiated: ₹$amount',
       description:
-          'Pledged towards $category via official IIT (ISM) Alumni Endowment Foundation.',
+          'Pledged towards $effectiveCause via official IIT (ISM) Alumni Endowment Foundation.',
       referenceId: refCode,
       createdAt: now,
     );
@@ -162,7 +169,7 @@ class AlumniActivityRepository {
     // 2. Save Donation intent locally
     final donation = DonationIntent(
       id: 'don_${now.millisecondsSinceEpoch}',
-      category: category,
+      category: effectiveCause,
       amount: amount,
       status: 'redirected',
       createdAt: now,
@@ -174,7 +181,10 @@ class AlumniActivityRepository {
       try {
         await _client.from('donation_intents').insert({
           'user_id': uid,
-          'category': category,
+          'category': effectiveCause,
+          'cause_category': category,
+          if (customCause != null && customCause.isNotEmpty)
+            'cause_custom': customCause,
           'amount': amount,
           'currency': 'INR',
           'status': 'redirected',
@@ -186,7 +196,7 @@ class AlumniActivityRepository {
           'user_id': uid,
           'action_type': 'donation_intent',
           'title': 'Contribution Initiated: ₹$amount',
-          'description': 'Directed to official portal for $category.',
+          'description': 'Directed to official portal for $effectiveCause.',
           'reference_id': refCode,
         });
       } catch (_) {}

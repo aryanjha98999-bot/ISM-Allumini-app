@@ -117,26 +117,61 @@ class ProfileSettingsView extends ConsumerWidget {
                   color: AppColors.deepNavy,
                 ),
               ),
+              const SizedBox(height: 6),
+              Text(
+                profile.designationDisplay,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.muted,
+                ),
+              ),
               const SizedBox(height: 8),
-              StatusChip(
-                profile.verificationStatus,
-                label: isVerified
-                    ? 'Verified Alumnus'
-                    : 'Verification Under Review',
+              Wrap(
+                spacing: 8,
+                children: [
+                  StatusChip(
+                    profile.verificationStatus,
+                    label: isVerified
+                        ? 'Verified Alumnus'
+                        : 'Verification Under Review',
+                  ),
+                  if (profile.isRetired)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 3.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.tint(AppColors.heritageGold, 0.15),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.heritageGold),
+                      ),
+                      child: const Text(
+                        'Retired',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.deepNavy,
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ],
           ),
         ),
         const SizedBox(height: 24),
 
-        // Heritage & Cohort
+        // Heritage & Cohort (Item 5)
         SectionCard(
           title: 'Alma Mater Records',
           child: Column(
             children: [
               _InfoRow(
-                'Department',
-                profile.departmentName ?? 'IIT (ISM) Dhanbad',
+                'Degree / Cohort',
+                profile.degreeDisplay,
               ),
               const Divider(height: 16),
               _InfoRow(
@@ -152,30 +187,44 @@ class ProfileSettingsView extends ConsumerWidget {
               ),
               const Divider(height: 16),
               _InfoRow(
-                'Verification',
-                isVerified
-                    ? 'Verified by Institute'
-                    : 'Pending Registry Review',
+                'Branch Status',
+                profile.branchReviewStatus == 'pending'
+                    ? 'Custom (Pending Review)'
+                    : (profile.branchReviewStatus == 'approved'
+                        ? 'Approved'
+                        : 'Official'),
               ),
             ],
           ),
         ),
         const SizedBox(height: 16),
 
-        // Professional Record
+        // Professional Record (Item 7)
         SectionCard(
-          title: 'Current Engagement',
+          title: profile.isRetired
+              ? 'Past Career (Retired)'
+              : 'Current Engagement',
           child: Column(
             children: [
               _InfoRow(
-                'Designation',
+                profile.isRetired ? 'Previous Role' : 'Designation',
                 profile.currentPosition ?? 'Not specified',
               ),
               const Divider(height: 16),
-              _InfoRow('Organisation', profile.organisation ?? 'Not specified'),
+              _InfoRow(
+                profile.isRetired ? 'Retired From' : 'Organisation',
+                profile.organisation ?? 'Not specified',
+              ),
+              if (profile.isRetired && profile.retirementYear != null) ...[
+                const Divider(height: 16),
+                _InfoRow(
+                  'Retirement Year',
+                  profile.retirementYear.toString(),
+                ),
+              ],
               const Divider(height: 16),
               _InfoRow(
-                'City / Location',
+                'Location',
                 '${profile.city ?? "Dhanbad"}, ${profile.country}',
               ),
             ],
@@ -183,19 +232,80 @@ class ProfileSettingsView extends ConsumerWidget {
         ),
         const SizedBox(height: 16),
 
-        // Contact Information
+        // Contact Information (Item 6)
         SectionCard(
-          title: 'Registered Contact',
+          title: 'Contact Information',
           child: Column(
             children: [
-              _InfoRow('Email ID', profile.email),
+              _InfoRow('Primary Email', profile.email),
               const Divider(height: 16),
-              _InfoRow('Mobile No.', profile.contactNo ?? 'Not provided'),
+              _InfoRow('Mobile Number', profile.contactNo ?? 'Not provided'),
               const Divider(height: 16),
               _InfoRow(
                 'WhatsApp',
                 profile.whatsappNo ?? profile.contactNo ?? 'Not provided',
               ),
+              if (profile.altEmail != null && profile.altEmail!.isNotEmpty) ...[
+                const Divider(height: 16),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(
+                      width: 120,
+                      child: Text(
+                        'Alternate Email',
+                        style: TextStyle(color: AppColors.muted, fontSize: 13),
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            profile.altEmail!,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.tint(
+                                profile.altEmailVerified
+                                    ? AppColors.success
+                                    : AppColors.warning,
+                                0.15,
+                              ),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              profile.altEmailVerified
+                                  ? 'Verified'
+                                  : 'Unverified',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: profile.altEmailVerified
+                                    ? AppColors.success
+                                    : AppColors.warning,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (profile.altPhone != null && profile.altPhone!.isNotEmpty) ...[
+                const Divider(height: 16),
+                _InfoRow('Alternate Phone', profile.altPhone!),
+              ],
             ],
           ),
         ),

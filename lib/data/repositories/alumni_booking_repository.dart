@@ -80,6 +80,16 @@ class AlumniBookingRepository {
     required String roomType,
     required DateTime arrivalAt,
     required DateTime departureAt,
+    String facilityType = 'edc',
+    String bookedForType = 'myself',
+    String? guestName,
+    String? guestEmail,
+    String? guestPhone,
+    String? guestRelationship,
+    String? bookingCause,
+    String? guestIdType,
+    String? guestIdNumber,
+    String? notes,
     bool isStudentGuest = false,
   }) async {
     final diffDays = departureAt.difference(arrivalAt).inDays;
@@ -100,9 +110,9 @@ class AlumniBookingRepository {
       orgPurpose = 'Personal Campus Visit';
     }
 
-    // Generate unique reference code
+    final prefix = facilityType.toLowerCase() == 'sah' ? 'SAH-ALM' : 'EDC-ALM';
     final seqVal = DateTime.now().millisecondsSinceEpoch % 1000000;
-    final reference = 'EDC-ALM-$seqVal';
+    final reference = '$prefix-$seqVal';
 
     final cleanVisitor = visitorName.trim().isEmpty
         ? 'Alumnus'
@@ -113,7 +123,6 @@ class AlumniBookingRepository {
         ? 'Dhanbad, Jharkhand'
         : address.trim();
 
-    // Ensure profile row exists in public.profiles to satisfy foreign key created_by
     final uid = _client.auth.currentUser?.id;
     if (uid != null) {
       try {
@@ -130,6 +139,8 @@ class AlumniBookingRepository {
 
     final insertData = {
       'reference': reference,
+      'facility_type': facilityType.toLowerCase() == 'sah' ? 'sah' : 'edc',
+      'booked_for_type': bookedForType,
       'visitor_name': cleanVisitor,
       'mobile': cleanMobile,
       'email': cleanEmail,
@@ -153,7 +164,15 @@ class AlumniBookingRepository {
       'forwarded_by_dsw': false,
       'extended_stay_approved': isExtendedStay,
       'indenter_name': cleanVisitor,
-      'status': 'pending',
+      'status': 'submitted',
+      'special_requests': notes ?? '',
+      if (guestName != null && guestName.isNotEmpty) 'guest_name': guestName.trim(),
+      if (guestEmail != null && guestEmail.isNotEmpty) 'guest_email': guestEmail.trim().toLowerCase(),
+      if (guestPhone != null && guestPhone.isNotEmpty) 'guest_phone': guestPhone.trim(),
+      if (guestRelationship != null && guestRelationship.isNotEmpty) 'guest_relationship': guestRelationship.trim(),
+      if (bookingCause != null && bookingCause.isNotEmpty) 'booking_cause': bookingCause.trim(),
+      if (guestIdType != null && guestIdType.isNotEmpty) 'guest_id_type': guestIdType.trim(),
+      if (guestIdNumber != null && guestIdNumber.isNotEmpty) 'guest_id_number': guestIdNumber.trim(),
       if (uid != null && uid.isNotEmpty) 'created_by': uid,
     };
 
@@ -169,10 +188,44 @@ class AlumniBookingRepository {
       await _saveLocalBooking(booking);
     } catch (e) {
       debugPrint('Supabase booking insert error: $e');
+      // Fallback with 'pending' if 'submitted' constraint rejected on old schema
+      if (e.toString().contains('booking_requests_status_check') || e.toString().contains('column "facility_type"')) {
+        try {
+          final fallbackData = Map<String, dynamic>.from(insertData);
+          fallbackData['status'] = 'pending';
+          fallbackData.remove('facility_type');
+          fallbackData.remove('booked_for_type');
+          fallbackData.remove('guest_name');
+          fallbackData.remove('guest_email');
+          fallbackData.remove('guest_phone');
+          fallbackData.remove('guest_relationship');
+          fallbackData.remove('booking_cause');
+          fallbackData.remove('guest_id_type');
+          fallbackData.remove('guest_id_number');
+          final res = await _client
+              .from('booking_requests')
+              .insert(fallbackData)
+              .select()
+              .single();
+          booking = BookingRequest.fromMap(res);
+          await _saveLocalBooking(booking);
+          return booking;
+        } catch (_) {}
+      }
+
       // Local fallback: ensures booking requisition is reliably recorded and displayed
       final localBooking = BookingRequest(
         id: 'local_${DateTime.now().millisecondsSinceEpoch}',
         reference: reference,
+        facilityType: facilityType,
+        bookedForType: bookedForType,
+        guestName: guestName,
+        guestEmail: guestEmail,
+        guestPhone: guestPhone,
+        guestRelationship: guestRelationship,
+        bookingCause: bookingCause,
+        guestIdType: guestIdType,
+        guestIdNumber: guestIdNumber,
         visitorName: cleanVisitor,
         mobile: cleanMobile,
         email: cleanEmail,
@@ -183,7 +236,7 @@ class AlumniBookingRepository {
         roomType: roomType,
         arrivalAt: arrivalAt,
         departureAt: departureAt,
-        status: 'pending',
+        status: 'submitted',
         createdAt: DateTime.now(),
       );
       await _saveLocalBooking(localBooking);

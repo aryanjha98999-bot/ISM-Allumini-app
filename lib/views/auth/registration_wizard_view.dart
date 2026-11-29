@@ -24,7 +24,7 @@ class _RegistrationWizardViewState
   final _step1Key = GlobalKey<FormState>();
   final _step2Key = GlobalKey<FormState>();
 
-  // Step 1 Controllers
+  // Step 1: Core Identification
   final _nameController = TextEditingController();
   final _admissionNoController = TextEditingController();
   final _contactController = TextEditingController();
@@ -32,11 +32,23 @@ class _RegistrationWizardViewState
   bool _sameAsContact = true;
   bool _dontRememberAdmission = false;
 
-  // Step 2 Controllers
+  // Step 2: Academic & Professional Credentials
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  String? _selectedDepartmentId;
-  int _selectedBatchYear = 2020;
+  final _altEmailController = TextEditingController();
+  final _altPhoneController = TextEditingController();
+
+  CourseItem? _selectedCourse;
+  BranchItem? _selectedBranch;
+  bool _isCustomBranch = false;
+  final _customCourseController = TextEditingController();
+  final _customBranchController = TextEditingController();
+  final _customYearsOfferedController = TextEditingController();
+
+  late int _selectedBatchYear;
+  bool _isRetired = false;
+  int? _selectedRetirementYear;
+
   final _designationController = TextEditingController();
   final _organisationController = TextEditingController();
   final _addressController = TextEditingController();
@@ -52,11 +64,21 @@ class _RegistrationWizardViewState
   bool _emailAvailable = false;
   String? _emailError;
 
+  Timer? _altEmailDebounce;
+  bool _altEmailChecking = false;
+  bool _altEmailAvailable = false;
+  String? _altEmailError;
+
   Timer? _phoneDebounce;
   bool _phoneChecking = false;
   bool _phoneAvailable = false;
   String? _phoneError;
   String? _phoneMaskedEmail;
+
+  Timer? _altPhoneDebounce;
+  bool _altPhoneChecking = false;
+  bool _altPhoneAvailable = false;
+  String? _altPhoneError;
 
   Timer? _admissionDebounce;
   bool _admissionChecking = false;
@@ -67,22 +89,36 @@ class _RegistrationWizardViewState
   @override
   void initState() {
     super.initState();
+    _selectedBatchYear = DateTime.now().year;
     _contactController.addListener(_onContactChanged);
     _admissionNoController.addListener(_onAdmissionChanged);
     _emailController.addListener(_onEmailChanged);
+    _altEmailController.addListener(_onAltEmailChanged);
+    _altPhoneController.addListener(_onAltPhoneChanged);
   }
 
   @override
   void dispose() {
     _emailDebounce?.cancel();
+    _altEmailDebounce?.cancel();
     _phoneDebounce?.cancel();
+    _altPhoneDebounce?.cancel();
     _admissionDebounce?.cancel();
+
     _nameController.dispose();
     _admissionNoController.dispose();
     _contactController.dispose();
     _whatsappController.dispose();
+
     _emailController.dispose();
     _passwordController.dispose();
+    _altEmailController.dispose();
+    _altPhoneController.dispose();
+
+    _customCourseController.dispose();
+    _customBranchController.dispose();
+    _customYearsOfferedController.dispose();
+
     _designationController.dispose();
     _organisationController.dispose();
     _addressController.dispose();
@@ -147,6 +183,48 @@ class _RegistrationWizardViewState
         }
       } catch (_) {
         if (mounted) setState(() => _phoneChecking = false);
+      }
+    });
+  }
+
+  void _onAltPhoneChanged() {
+    final text = _altPhoneController.text.trim();
+    _altPhoneDebounce?.cancel();
+    final digits = text.replaceAll(RegExp(r'\D'), '');
+    if (digits.length < 10) {
+      setState(() {
+        _altPhoneChecking = false;
+        _altPhoneAvailable = false;
+        _altPhoneError = null;
+      });
+      return;
+    }
+
+    _altPhoneDebounce = Timer(const Duration(milliseconds: 500), () async {
+      if (!mounted) return;
+      setState(() {
+        _altPhoneChecking = true;
+        _altPhoneError = null;
+      });
+      try {
+        final repo = ref.read(authRepoProvider);
+        final res = await repo.checkAvailability(altPhone: text);
+        if (!mounted) return;
+        if (res['available'] == false && res['code'] == 'ALT_PHONE_EXISTS') {
+          setState(() {
+            _altPhoneChecking = false;
+            _altPhoneAvailable = false;
+            _altPhoneError = res['message']?.toString();
+          });
+        } else {
+          setState(() {
+            _altPhoneChecking = false;
+            _altPhoneAvailable = true;
+            _altPhoneError = null;
+          });
+        }
+      } catch (_) {
+        if (mounted) setState(() => _altPhoneChecking = false);
       }
     });
   }
@@ -237,6 +315,47 @@ class _RegistrationWizardViewState
     });
   }
 
+  void _onAltEmailChanged() {
+    final text = _altEmailController.text.trim();
+    _altEmailDebounce?.cancel();
+    if (!text.contains('@') || text.length < 5) {
+      setState(() {
+        _altEmailChecking = false;
+        _altEmailAvailable = false;
+        _altEmailError = null;
+      });
+      return;
+    }
+
+    _altEmailDebounce = Timer(const Duration(milliseconds: 500), () async {
+      if (!mounted) return;
+      setState(() {
+        _altEmailChecking = true;
+        _altEmailError = null;
+      });
+      try {
+        final repo = ref.read(authRepoProvider);
+        final res = await repo.checkAvailability(altEmail: text);
+        if (!mounted) return;
+        if (res['available'] == false && res['code'] == 'ALT_EMAIL_EXISTS') {
+          setState(() {
+            _altEmailChecking = false;
+            _altEmailAvailable = false;
+            _altEmailError = res['message']?.toString();
+          });
+        } else {
+          setState(() {
+            _altEmailChecking = false;
+            _altEmailAvailable = true;
+            _altEmailError = null;
+          });
+        }
+      } catch (_) {
+        if (mounted) setState(() => _altEmailChecking = false);
+      }
+    });
+  }
+
   void _openClaimDialog() {
     final notesController = TextEditingController();
     showDialog(
@@ -265,7 +384,7 @@ class _RegistrationWizardViewState
               decoration: const InputDecoration(
                 labelText: 'Additional verification details (optional)',
                 hintText:
-                    'e.g. your original degree name, passout year, or college ID details',
+                    'e.g. original degree name, passout year, or college ID details',
               ),
             ),
           ],
@@ -333,25 +452,43 @@ class _RegistrationWizardViewState
 
     try {
       final repo = ref.read(authRepoProvider);
+      final isOtherCourse = _selectedCourse?.code == 'OTHER';
+
       final res = await repo.registerAlumni(
-        email: _emailController.text,
+        email: _emailController.text.trim(),
         password: _passwordController.text,
-        fullName: _nameController.text,
+        fullName: _nameController.text.trim(),
         admissionNo: _dontRememberAdmission
             ? null
-            : _admissionNoController.text,
-        contactNo: _contactController.text,
+            : _admissionNoController.text.trim(),
+        contactNo: _contactController.text.trim(),
         whatsappNo: _sameAsContact
-            ? _contactController.text
-            : _whatsappController.text,
-        departmentId: _selectedDepartmentId,
+            ? _contactController.text.trim()
+            : _whatsappController.text.trim(),
+        courseId: _selectedCourse?.id,
+        branchId: _isCustomBranch ? null : _selectedBranch?.id,
+        courseCustom: isOtherCourse ? _customCourseController.text.trim() : null,
+        branchCustom: (_isCustomBranch || isOtherCourse)
+            ? _customBranchController.text.trim()
+            : null,
+        branchYearsOffered: (_isCustomBranch || isOtherCourse)
+            ? _customYearsOfferedController.text.trim()
+            : null,
+        altEmail: _altEmailController.text.trim().isNotEmpty
+            ? _altEmailController.text.trim()
+            : null,
+        altPhone: _altPhoneController.text.trim().isNotEmpty
+            ? _altPhoneController.text.trim()
+            : null,
+        isRetired: _isRetired,
+        retirementYear: _isRetired ? _selectedRetirementYear : null,
         batchYear: _selectedBatchYear,
-        currentPosition: _designationController.text,
-        organisation: _organisationController.text,
-        addressLine: _addressController.text,
-        city: _cityController.text,
-        state: _stateController.text,
-        pincode: _pincodeController.text,
+        currentPosition: _designationController.text.trim(),
+        organisation: _organisationController.text.trim(),
+        addressLine: _addressController.text.trim(),
+        city: _cityController.text.trim(),
+        state: _stateController.text.trim(),
+        pincode: _pincodeController.text.trim(),
       );
 
       final status = res['verificationStatus'] ?? res['status'] ?? 'pending';
@@ -376,6 +513,10 @@ class _RegistrationWizardViewState
           _admissionError = e.message;
           _claimedProfileId = e.existingProfileId;
         });
+      } else if (e.code == 'ALT_EMAIL_EXISTS') {
+        setState(() => _altEmailError = e.message);
+      } else if (e.code == 'ALT_PHONE_EXISTS') {
+        setState(() => _altPhoneError = e.message);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -404,8 +545,8 @@ class _RegistrationWizardViewState
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: const [
+        title: const Row(
+          children: [
             Icon(Icons.celebration, color: AppColors.heritageGold),
             SizedBox(width: 10),
             Text('Welcome Home!'),
@@ -446,511 +587,197 @@ class _RegistrationWizardViewState
             ),
             const SizedBox(height: 12),
             const Text(
-              'You can now sign in with your email and password to view circulars and track your onboarding.',
+              'You can now sign in with your email or registered mobile and password to access the portal.',
               style: TextStyle(fontSize: 13, color: AppColors.muted),
             ),
           ],
         ),
         actions: [
           FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.deepNavy),
             onPressed: () {
               Navigator.pop(ctx);
               context.go('/login');
             },
-            child: const Text('Proceed to Sign In'),
+            child: const Text('Proceed to Login'),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildDepartmentDropdown(List<Department> depts) {
-    final validDepts = depts.isNotEmpty
-        ? depts
-        : AlumniAuthRepository.officialDepartments;
-    return DropdownButtonFormField<String>(
-      initialValue: _selectedDepartmentId,
-      decoration: const InputDecoration(
-        labelText: 'Department *',
-        prefixIcon: Icon(Icons.school, color: AppColors.heritageGold, size: 20),
-      ),
-      isExpanded: true,
-      items: validDepts
-          .map(
-            (d) => DropdownMenuItem(
-              value: d.id,
-              child: Text(
-                d.name,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 14),
-              ),
-            ),
-          )
-          .toList(),
-      onChanged: (v) => setState(() => _selectedDepartmentId = v),
-      validator: (v) => v == null ? 'Please select your department' : null,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final deptsAsync = ref.watch(departmentsProvider);
+    final coursesAsync = ref.watch(coursesProvider);
+    final branchesAsync = _selectedCourse != null
+        ? ref.watch(branchesProvider(_selectedCourse!.id))
+        : null;
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return;
-        if (_step == 2) {
-          setState(() => _step = 1);
-        } else {
-          context.go('/login');
-        }
-      },
-      child: Scaffold(
-        backgroundColor: AppColors.ivory,
-        appBar: AppBar(
-          title: const Text('Alumnus Registration'),
-          backgroundColor: Colors.transparent,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back),
-            onPressed: () {
-              if (_step == 2) {
-                setState(() => _step = 1);
-              } else {
-                context.go('/login');
-              }
-            },
-          ),
+    final currentYear = DateTime.now().year;
+
+    return Scaffold(
+      backgroundColor: AppColors.ivory,
+      appBar: AppBar(
+        title: const Text('Alumnus Registration'),
+        backgroundColor: AppColors.deepNavy,
+        foregroundColor: Colors.white,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () {
+            if (_step == 2) {
+              setState(() => _step = 1);
+            } else {
+              context.go('/login');
+            }
+          },
         ),
-        body: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 500),
-                child: Column(
-                  children: [
-                    const BrandCrestHeader(logoSize: 76),
-                    const SizedBox(height: 20),
-
-                    // Stepper Progress
-                    Row(
-                      children: [
-                        _StepBadge(
-                          step: 1,
-                          current: _step,
-                          title: 'Core Details',
-                        ),
-                        Expanded(
-                          child: Container(
-                            height: 2,
-                            color: _step > 1
-                                ? AppColors.heritageGold
-                                : AppColors.line,
-                          ),
-                        ),
-                        _StepBadge(
-                          step: 2,
-                          current: _step,
-                          title: 'Heritage & Career',
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-
-                    if (_step == 1) ...[
-                      Form(
-                        key: _step1Key,
-                        child: SectionCard(
-                          title: 'Step 1: Core Information',
-                          subtitle: 'Primary contact & identification details',
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              TextFormField(
-                                controller: _nameController,
-                                decoration: const InputDecoration(
-                                  labelText: 'Full Name *',
-                                ),
-                                validator: (v) =>
-                                    (v == null || v.trim().isEmpty)
-                                    ? 'Name is required'
-                                    : null,
-                              ),
-                              const SizedBox(height: 14),
-                              if (!_dontRememberAdmission) ...[
-                                TextFormField(
-                                  controller: _admissionNoController,
-                                  decoration: InputDecoration(
-                                    labelText:
-                                        'Admission Number (e.g. 19JE0001) *',
-                                    suffixIcon: _admissionChecking
-                                        ? const Padding(
-                                            padding: EdgeInsets.all(12),
-                                            child: SizedBox(
-                                              width: 16,
-                                              height: 16,
-                                              child: CircularProgressIndicator(
-                                                  strokeWidth: 2),
-                                            ),
-                                          )
-                                        : (_admissionAvailable
-                                            ? const Icon(Icons.check_circle,
-                                                color: AppColors.success)
-                                            : (_admissionError != null
-                                                ? const Icon(Icons.error,
-                                                    color: AppColors.error)
-                                                : null)),
-                                  ),
-                                  validator: (v) {
-                                    if (_dontRememberAdmission) return null;
-                                    return (v == null || v.trim().isEmpty)
-                                        ? 'Admission No is required'
-                                        : null;
-                                  },
-                                ),
-                                if (_admissionError != null) ...[
-                                  const SizedBox(height: 6),
-                                  Container(
-                                    padding: const EdgeInsets.all(10),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.tint(
-                                          AppColors.warning, 0.1),
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                          color: AppColors.warning
-                                              .withAlpha(120)),
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          _admissionError!,
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                            color: AppColors.warning,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Row(
-                                          children: [
-                                            OutlinedButton(
-                                              style: OutlinedButton.styleFrom(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 4),
-                                                minimumSize: const Size(0, 32),
-                                              ),
-                                              onPressed: () => setState(() =>
-                                                  _admissionNoController
-                                                      .clear()),
-                                              child: const Text('Fix Number',
-                                                  style:
-                                                      TextStyle(fontSize: 12)),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            FilledButton.tonal(
-                                              style: FilledButton.styleFrom(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 4),
-                                                minimumSize: const Size(0, 32),
-                                              ),
-                                              onPressed: _openClaimDialog,
-                                              child: const Text(
-                                                  'Request Verification',
-                                                  style:
-                                                      TextStyle(fontSize: 12)),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ],
-                              Material(
-                                color: Colors.transparent,
-                                child: CheckboxListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  title: const Text(
-                                    "I don't remember my admission number",
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  subtitle: const Text(
-                                    "Older alumni can leave this blank; verification will be routed to the Alumni Cell manually.",
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: AppColors.muted,
-                                    ),
-                                  ),
-                                  value: _dontRememberAdmission,
-                                  onChanged: (v) => setState(() {
-                                    _dontRememberAdmission = v ?? false;
-                                    if (_dontRememberAdmission) {
-                                      _admissionError = null;
-                                      _admissionAvailable = false;
-                                    }
-                                  }),
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                              TextFormField(
-                                controller: _contactController,
-                                keyboardType: TextInputType.phone,
-                                decoration: InputDecoration(
-                                  labelText: 'Contact Mobile (+91) *',
-                                  suffixIcon: _phoneChecking
-                                      ? const Padding(
-                                          padding: EdgeInsets.all(12),
-                                          child: SizedBox(
-                                            width: 16,
-                                            height: 16,
-                                            child: CircularProgressIndicator(
-                                                strokeWidth: 2),
-                                          ),
-                                        )
-                                      : (_phoneAvailable
-                                          ? const Icon(Icons.check_circle,
-                                              color: AppColors.success)
-                                          : (_phoneError != null
-                                              ? const Icon(Icons.error,
-                                                  color: AppColors.error)
-                                              : null)),
-                                ),
-                                validator: (v) => (v == null || v.length < 10)
-                                    ? 'Enter valid 10-digit number'
-                                    : null,
-                              ),
-                              if (_phoneError != null) ...[
-                                const SizedBox(height: 6),
-                                Container(
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.tint(AppColors.error, 0.1),
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                        color: AppColors.error.withAlpha(120)),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        _phoneMaskedEmail != null
-                                            ? 'Mobile already linked to account ($_phoneMaskedEmail).'
-                                            : _phoneError!,
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppColors.error,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Wrap(
-                                        spacing: 8,
-                                        children: [
-                                          FilledButton.tonal(
-                                            style: FilledButton.styleFrom(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 10,
-                                                      vertical: 4),
-                                              minimumSize: const Size(0, 32),
-                                            ),
-                                            onPressed: () =>
-                                                context.go('/login'),
-                                            child: const Text('Log In',
-                                                style:
-                                                    TextStyle(fontSize: 12)),
-                                          ),
-                                          OutlinedButton(
-                                            style: OutlinedButton.styleFrom(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 10,
-                                                      vertical: 4),
-                                              minimumSize: const Size(0, 32),
-                                            ),
-                                            onPressed: () => setState(() =>
-                                                _contactController.clear()),
-                                            child: const Text(
-                                                'Use Different Number',
-                                                style:
-                                                    TextStyle(fontSize: 12)),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                              const SizedBox(height: 10),
-                              Material(
-                                color: Colors.transparent,
-                                child: CheckboxListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  title: const Text(
-                                    'WhatsApp number same as contact mobile',
-                                    style: TextStyle(fontSize: 13),
-                                  ),
-                                  value: _sameAsContact,
-                                  onChanged: _onSameAsContactChanged,
-                                ),
-                              ),
-                              if (!_sameAsContact) ...[
-                                const SizedBox(height: 8),
-                                TextFormField(
-                                  controller: _whatsappController,
-                                  keyboardType: TextInputType.phone,
-                                  decoration: const InputDecoration(
-                                    labelText: 'WhatsApp Mobile *',
-                                  ),
-                                ),
-                              ],
-                              const SizedBox(height: 20),
-                              SizedBox(
-                                width: double.infinity,
-                                child: FilledButton(
-                                  onPressed: () {
-                                    if (_phoneError != null) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        SnackBar(
-                                          backgroundColor: AppColors.error,
-                                          content: Text(_phoneError!),
-                                        ),
-                                      );
-                                      return;
-                                    }
-                                    if (_step1Key.currentState!.validate()) {
-                                      setState(() => _step = 2);
-                                    }
-                                  },
-                                  child: const Text('Continue to Step 2'),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+      ),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 580),
+              child: Column(
+                children: [
+                  // Step Indicator Header
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      _StepBadge(
+                        step: 1,
+                        current: _step,
+                        title: 'Identification',
                       ),
-                    ] else ...[
-                      Form(
-                        key: _step2Key,
-                        child: SectionCard(
-                          title: 'Step 2: Heritage & Career',
-                          subtitle:
-                              'Help the alumni network locate your cohort',
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
+                      Container(
+                        width: 36,
+                        height: 2,
+                        margin: const EdgeInsets.symmetric(horizontal: 8),
+                        color: _step >= 2
+                            ? AppColors.heritageGold
+                            : AppColors.line,
+                      ),
+                      _StepBadge(
+                        step: 2,
+                        current: _step,
+                        title: 'Academic & Career',
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+
+                  // STEP 1: Identification
+                  if (_step == 1) ...[
+                    Form(
+                      key: _step1Key,
+                      child: SectionCard(
+                        title: 'Step 1: Core Identification',
+                        subtitle: 'Primary contact & verification records',
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            TextFormField(
+                              controller: _nameController,
+                              decoration: const InputDecoration(
+                                labelText: 'Full Name *',
+                                hintText: 'Enter your full name as per institute records',
+                              ),
+                              validator: (v) =>
+                                  (v == null || v.trim().isEmpty)
+                                  ? 'Name is required'
+                                  : null,
+                            ),
+                            const SizedBox(height: 14),
+                            if (!_dontRememberAdmission) ...[
                               TextFormField(
-                                controller: _emailController,
-                                keyboardType: TextInputType.emailAddress,
+                                controller: _admissionNoController,
                                 decoration: InputDecoration(
-                                  labelText: 'Email Address *',
-                                  suffixIcon: _emailChecking
+                                  labelText: 'Admission Number *',
+                                  hintText: 'e.g. 19JE0001 or 85MIN012',
+                                  suffixIcon: _admissionChecking
                                       ? const Padding(
                                           padding: EdgeInsets.all(12),
                                           child: SizedBox(
                                             width: 16,
                                             height: 16,
                                             child: CircularProgressIndicator(
-                                                strokeWidth: 2),
+                                              strokeWidth: 2,
+                                            ),
                                           ),
                                         )
-                                      : (_emailAvailable
+                                      : (_admissionAvailable
                                           ? const Icon(Icons.check_circle,
                                               color: AppColors.success)
-                                          : (_emailError != null
+                                          : (_admissionError != null
                                               ? const Icon(Icons.error,
                                                   color: AppColors.error)
                                               : null)),
                                 ),
-                                validator: (v) =>
-                                    (v == null || !v.contains('@'))
-                                    ? 'Enter a valid email'
-                                    : null,
+                                validator: (v) {
+                                  if (_dontRememberAdmission) return null;
+                                  return (v == null || v.trim().isEmpty)
+                                      ? 'Admission number is required'
+                                      : null;
+                                },
                               ),
-                              if (_emailError != null) ...[
+                              if (_admissionError != null) ...[
                                 const SizedBox(height: 6),
                                 Container(
                                   padding: const EdgeInsets.all(10),
                                   decoration: BoxDecoration(
-                                    color: AppColors.tint(AppColors.error, 0.1),
+                                    color: AppColors.tint(
+                                      AppColors.warning,
+                                      0.1,
+                                    ),
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
-                                        color: AppColors.error.withAlpha(120)),
+                                      color: AppColors.warning.withAlpha(120),
+                                    ),
                                   ),
                                   child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        _emailError!,
+                                        _admissionError!,
                                         style: const TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w600,
-                                          color: AppColors.error,
+                                          color: AppColors.warning,
                                         ),
                                       ),
                                       const SizedBox(height: 8),
                                       Row(
                                         children: [
-                                          FilledButton.tonal(
-                                            style: FilledButton.styleFrom(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 10,
-                                                      vertical: 4),
-                                              minimumSize: const Size(0, 32),
-                                            ),
-                                            onPressed: () =>
-                                                context.go('/login'),
-                                            child: const Text('Log In',
-                                                style:
-                                                    TextStyle(fontSize: 12)),
-                                          ),
-                                          const SizedBox(width: 8),
                                           OutlinedButton(
                                             style: OutlinedButton.styleFrom(
                                               padding:
                                                   const EdgeInsets.symmetric(
-                                                      horizontal: 10,
-                                                      vertical: 4),
+                                                horizontal: 10,
+                                                vertical: 4,
+                                              ),
                                               minimumSize: const Size(0, 32),
                                             ),
-                                            onPressed: () async {
-                                              final sm = ScaffoldMessenger.of(context);
-                                              try {
-                                                await ref
-                                                    .read(authRepoProvider)
-                                                    .resetPassword(
-                                                        _emailController.text);
-                                                sm.showSnackBar(
-                                                  const SnackBar(
-                                                    content: Text(
-                                                        'Password reset link sent to your email.'),
-                                                  ),
-                                                );
-                                              } catch (e) {
-                                                sm.showSnackBar(
-                                                  SnackBar(
-                                                      content:
-                                                          Text('Error: $e')),
-                                                );
-                                              }
-                                            },
-                                            child: const Text('Forgot Password',
-                                                style:
-                                                    TextStyle(fontSize: 12)),
+                                            onPressed: () => setState(() =>
+                                                _admissionNoController.clear()),
+                                            child: const Text('Fix Number',
+                                                style: TextStyle(fontSize: 12)),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          FilledButton.tonal(
+                                            style: FilledButton.styleFrom(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 10,
+                                                vertical: 4,
+                                              ),
+                                              minimumSize: const Size(0, 32),
+                                            ),
+                                            onPressed: _openClaimDialog,
+                                            child: const Text(
+                                              'Request Verification',
+                                              style: TextStyle(fontSize: 12),
+                                            ),
                                           ),
                                         ],
                                       ),
@@ -958,145 +785,777 @@ class _RegistrationWizardViewState
                                   ),
                                 ),
                               ],
-                              const SizedBox(height: 14),
-                              TextFormField(
-                                controller: _passwordController,
-                                obscureText: true,
-                                decoration: const InputDecoration(
-                                  labelText: 'Create Password *',
+                            ],
+                            Material(
+                              color: Colors.transparent,
+                              child: CheckboxListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                  "I don't remember my admission number",
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
-                                validator: (v) => (v == null || v.length < 6)
-                                    ? 'At least 6 characters'
+                                subtitle: const Text(
+                                  "Optional for older batches; verification will be routed to Alumni Cell for manual review.",
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                                value: _dontRememberAdmission,
+                                onChanged: (v) => setState(() {
+                                  _dontRememberAdmission = v ?? false;
+                                  if (_dontRememberAdmission) {
+                                    _admissionError = null;
+                                    _admissionAvailable = false;
+                                  }
+                                }),
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              controller: _contactController,
+                              keyboardType: TextInputType.phone,
+                              decoration: InputDecoration(
+                                labelText: 'Contact Mobile Number (+91) *',
+                                hintText: 'e.g. +919876543210 or 9876543210',
+                                suffixIcon: _phoneChecking
+                                    ? const Padding(
+                                        padding: EdgeInsets.all(12),
+                                        child: SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        ),
+                                      )
+                                    : (_phoneAvailable
+                                        ? const Icon(Icons.check_circle,
+                                            color: AppColors.success)
+                                        : (_phoneError != null
+                                            ? const Icon(Icons.error,
+                                                color: AppColors.error)
+                                            : null)),
+                              ),
+                              validator: (v) {
+                                final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
+                                return digits.length < 10
+                                    ? 'Enter a valid 10-digit mobile number'
+                                    : null;
+                              },
+                            ),
+                            if (_phoneError != null) ...[
+                              const SizedBox(height: 6),
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: AppColors.tint(AppColors.error, 0.1),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: AppColors.error.withAlpha(120),
+                                  ),
+                                ),
+                                child: Text(
+                                  _phoneMaskedEmail != null
+                                      ? 'Mobile already linked to account ($_phoneMaskedEmail).'
+                                      : _phoneError!,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.error,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 8),
+                            Material(
+                              color: Colors.transparent,
+                              child: CheckboxListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                  'WhatsApp number same as contact mobile',
+                                  style: TextStyle(fontSize: 13),
+                                ),
+                                value: _sameAsContact,
+                                onChanged: _onSameAsContactChanged,
+                              ),
+                            ),
+                            if (!_sameAsContact) ...[
+                              const SizedBox(height: 8),
+                              TextFormField(
+                                controller: _whatsappController,
+                                keyboardType: TextInputType.phone,
+                                decoration: const InputDecoration(
+                                  labelText: 'WhatsApp Mobile *',
+                                  hintText: 'Enter WhatsApp number with country code',
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 20),
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton(
+                                onPressed: () {
+                                  if (_phoneError != null) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        backgroundColor: AppColors.error,
+                                        content: Text(_phoneError!),
+                                      ),
+                                    );
+                                    return;
+                                  }
+                                  if (_step1Key.currentState!.validate()) {
+                                    setState(() => _step = 2);
+                                  }
+                                },
+                                child: const Text('Continue to Step 2'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ] else ...[
+                    // STEP 2: Academic & Career Credentials
+                    Form(
+                      key: _step2Key,
+                      child: SectionCard(
+                        title: 'Step 2: Heritage, Course & Career',
+                        subtitle: 'Academic degree and professional profile',
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Primary Email
+                            TextFormField(
+                              controller: _emailController,
+                              keyboardType: TextInputType.emailAddress,
+                              decoration: InputDecoration(
+                                labelText: 'Primary Email Address *',
+                                hintText: 'Enter your active email address',
+                                suffixIcon: _emailChecking
+                                    ? const Padding(
+                                        padding: EdgeInsets.all(12),
+                                        child: SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        ),
+                                      )
+                                    : (_emailAvailable
+                                        ? const Icon(Icons.check_circle,
+                                            color: AppColors.success)
+                                        : (_emailError != null
+                                            ? const Icon(Icons.error,
+                                                color: AppColors.error)
+                                            : null)),
+                              ),
+                              validator: (v) =>
+                                  (v == null || !v.contains('@'))
+                                  ? 'Enter a valid email'
+                                  : null,
+                            ),
+                            if (_emailError != null) ...[
+                              const SizedBox(height: 6),
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: AppColors.tint(AppColors.error, 0.1),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: AppColors.error.withAlpha(120),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _emailError!,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.error,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      children: [
+                                        FilledButton.tonal(
+                                          style: FilledButton.styleFrom(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 4,
+                                            ),
+                                            minimumSize: const Size(0, 32),
+                                          ),
+                                          onPressed: () => context.go('/login'),
+                                          child: const Text('Log In',
+                                              style: TextStyle(fontSize: 12)),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        OutlinedButton(
+                                          style: OutlinedButton.styleFrom(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 4,
+                                            ),
+                                            minimumSize: const Size(0, 32),
+                                          ),
+                                          onPressed: () async {
+                                            final sm =
+                                                ScaffoldMessenger.of(context);
+                                            try {
+                                              await ref
+                                                  .read(authRepoProvider)
+                                                  .resetPassword(
+                                                    _emailController.text,
+                                                  );
+                                              sm.showSnackBar(
+                                                const SnackBar(
+                                                  content: Text(
+                                                    'Password reset link sent to your email.',
+                                                  ),
+                                                ),
+                                              );
+                                            } catch (e) {
+                                              sm.showSnackBar(
+                                                SnackBar(
+                                                  content: Text('Error: $e'),
+                                                ),
+                                              );
+                                            }
+                                          },
+                                          child: const Text(
+                                            'Forgot Password',
+                                            style: TextStyle(fontSize: 12),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 14),
+
+                            // Password
+                            TextFormField(
+                              controller: _passwordController,
+                              obscureText: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Create Password *',
+                                hintText: 'Minimum 6 characters',
+                              ),
+                              validator: (v) => (v == null || v.length < 6)
+                                  ? 'Password must be at least 6 characters'
+                                  : null,
+                            ),
+                            const SizedBox(height: 14),
+
+                            // Alternate Email (Item 6)
+                            TextFormField(
+                              controller: _altEmailController,
+                              keyboardType: TextInputType.emailAddress,
+                              decoration: InputDecoration(
+                                labelText: 'Alternate Email ID (Optional)',
+                                hintText: 'e.g. personal or work email',
+                                helperText:
+                                    'Used for account recovery and verified login',
+                                suffixIcon: _altEmailChecking
+                                    ? const Padding(
+                                        padding: EdgeInsets.all(12),
+                                        child: SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        ),
+                                      )
+                                    : (_altEmailAvailable
+                                        ? const Icon(Icons.check_circle,
+                                            color: AppColors.success)
+                                        : (_altEmailError != null
+                                            ? const Icon(Icons.error,
+                                                color: AppColors.error)
+                                            : null)),
+                              ),
+                              validator: (v) {
+                                final val = v?.trim() ?? '';
+                                if (val.isEmpty) return null;
+                                if (!val.contains('@')) {
+                                  return 'Enter a valid email ID';
+                                }
+                                if (val.toLowerCase() ==
+                                    _emailController.text.trim().toLowerCase()) {
+                                  return 'Alternate email cannot match primary email';
+                                }
+                                return null;
+                              },
+                            ),
+                            if (_altEmailError != null) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                _altEmailError!,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.error,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 14),
+
+                            // Alternate Phone (Item 6)
+                            TextFormField(
+                              controller: _altPhoneController,
+                              keyboardType: TextInputType.phone,
+                              decoration: InputDecoration(
+                                labelText: 'Alternate Phone Number (Optional)',
+                                hintText: 'e.g. +919876543211',
+                                helperText: 'Secondary contact number',
+                                suffixIcon: _altPhoneChecking
+                                    ? const Padding(
+                                        padding: EdgeInsets.all(12),
+                                        child: SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        ),
+                                      )
+                                    : (_altPhoneAvailable
+                                        ? const Icon(Icons.check_circle,
+                                            color: AppColors.success)
+                                        : (_altPhoneError != null
+                                            ? const Icon(Icons.error,
+                                                color: AppColors.error)
+                                            : null)),
+                              ),
+                              validator: (v) {
+                                final val = v?.trim() ?? '';
+                                if (val.isEmpty) return null;
+                                final digits = val.replaceAll(RegExp(r'\D'), '');
+                                if (digits.length < 10) {
+                                  return 'Enter at least 10 digits';
+                                }
+                                if (val == _contactController.text.trim()) {
+                                  return 'Alternate phone cannot match primary phone';
+                                }
+                                return null;
+                              },
+                            ),
+                            if (_altPhoneError != null) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                _altPhoneError!,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.error,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 18),
+
+                            // Course Dropdown (Item 5)
+                            coursesAsync.when(
+                              data: (courses) =>
+                                  DropdownButtonFormField<CourseItem>(
+                                initialValue: _selectedCourse,
+                                decoration: const InputDecoration(
+                                  labelText: 'Course / Programme *',
+                                  hintText: 'Select your degree programme',
+                                ),
+                                items: courses.map((c) {
+                                  return DropdownMenuItem(
+                                    value: c,
+                                    child: Text(c.name),
+                                  );
+                                }).toList(),
+                                onChanged: (c) {
+                                  setState(() {
+                                    _selectedCourse = c;
+                                    _selectedBranch = null;
+                                    _isCustomBranch = false;
+                                  });
+                                },
+                                validator: (v) => v == null
+                                    ? 'Please select your course / programme'
+                                    : null,
+                              ),
+                              loading: () => const LinearProgressIndicator(),
+                              error: (err, stack) =>
+                                  const Text('Error loading courses'),
+                            ),
+                            const SizedBox(height: 14),
+
+                            // Custom Course Name if 'Other course'
+                            if (_selectedCourse?.code == 'OTHER') ...[
+                              TextFormField(
+                                controller: _customCourseController,
+                                decoration: const InputDecoration(
+                                  labelText: 'Course Name *',
+                                  hintText: 'e.g. Executive MBA, Diploma, etc.',
+                                ),
+                                validator: (v) => (v == null || v.trim().length < 2)
+                                    ? 'Enter course name (2-80 characters)'
                                     : null,
                               ),
                               const SizedBox(height: 14),
-                              deptsAsync.when(
-                                data: (depts) =>
-                                    _buildDepartmentDropdown(depts),
-                                loading: () => _buildDepartmentDropdown(
-                                  AlumniAuthRepository.officialDepartments,
+                            ],
+
+                            // Branch Dropdown (Item 5)
+                            if (_selectedCourse != null &&
+                                _selectedCourse?.code != 'OTHER') ...[
+                              branchesAsync?.when(
+                                    data: (branches) {
+                                      return DropdownButtonFormField<String>(
+                                        initialValue: _isCustomBranch
+                                            ? '__CUSTOM__'
+                                            : _selectedBranch?.id,
+                                        decoration: const InputDecoration(
+                                          labelText:
+                                              'Branch / Specialisation *',
+                                          hintText:
+                                              'Select branch or write custom below',
+                                        ),
+                                        items: [
+                                          ...branches.map((b) {
+                                            return DropdownMenuItem(
+                                              value: b.id,
+                                              child: Text(
+                                                b.isDiscontinued
+                                                    ? '${b.name} (Discontinued)'
+                                                    : b.name,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            );
+                                          }),
+                                          const DropdownMenuItem(
+                                            value: '__CUSTOM__',
+                                            child: Text(
+                                              'My branch is not listed / discontinued: write it here',
+                                              style: TextStyle(
+                                                fontStyle: FontStyle.italic,
+                                                color: AppColors.heritageGold,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                        onChanged: (val) {
+                                          setState(() {
+                                            if (val == '__CUSTOM__') {
+                                              _isCustomBranch = true;
+                                              _selectedBranch = null;
+                                            } else {
+                                              _isCustomBranch = false;
+                                              _selectedBranch = branches
+                                                  .firstWhere((b) => b.id == val);
+                                            }
+                                          });
+                                        },
+                                        validator: (v) => (v == null || v.isEmpty)
+                                            ? 'Please select your branch'
+                                            : null,
+                                      );
+                                    },
+                                    loading: () =>
+                                        const LinearProgressIndicator(),
+                                    error: (err, stack) => const SizedBox.shrink(),
+                                  ) ??
+                                  const SizedBox.shrink(),
+                              const SizedBox(height: 14),
+                            ],
+
+                            // Custom Branch Fallback fields
+                            if (_isCustomBranch ||
+                                _selectedCourse?.code == 'OTHER') ...[
+                              Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: AppColors.tint(
+                                    AppColors.deepNavy,
+                                    0.04,
+                                  ),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: AppColors.line),
                                 ),
-                                error: (e, st) => _buildDepartmentDropdown(
-                                  AlumniAuthRepository.officialDepartments,
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Custom / Discontinued Branch Details',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13,
+                                        color: AppColors.deepNavy,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    TextFormField(
+                                      controller: _customBranchController,
+                                      decoration: const InputDecoration(
+                                        labelText:
+                                            'Branch name (as it was when you studied) *',
+                                        helperText:
+                                            'If your branch has been discontinued or renamed, enter it here',
+                                      ),
+                                      validator: (v) => (v == null ||
+                                              v.trim().length < 3)
+                                          ? 'Enter branch name (3-100 characters)'
+                                          : null,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    TextFormField(
+                                      controller:
+                                          _customYearsOfferedController,
+                                      decoration: const InputDecoration(
+                                        labelText:
+                                            'Years it was offered (approx. optional)',
+                                        hintText: 'e.g. 1975-2005',
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                               const SizedBox(height: 14),
-                              DropdownButtonFormField<int>(
-                                initialValue: _selectedBatchYear,
-                                decoration: const InputDecoration(
-                                  labelText: 'Passout / Batch Year *',
-                                ),
-                                items: List.generate(97, (i) {
-                                  final year = 2026 - i;
+                            ],
+
+                            // Passout / Batch Year (Item 4)
+                            DropdownButtonFormField<int>(
+                              initialValue: _selectedBatchYear,
+                              decoration: const InputDecoration(
+                                labelText: 'Passout / Batch Year *',
+                                helperText: 'First graduating batch: 1930',
+                              ),
+                              items: List.generate(
+                                currentYear - 1930 + 1,
+                                (i) {
+                                  final year = currentYear - i;
                                   return DropdownMenuItem(
                                     value: year,
                                     child: Text('$year'),
                                   );
-                                }),
+                                },
+                              ),
+                              onChanged: (v) => setState(
+                                () => _selectedBatchYear = v ?? currentYear,
+                              ),
+                              validator: (v) {
+                                if (v == null || v < 1930 || v > currentYear) {
+                                  return 'Please select a year between 1930 and $currentYear';
+                                }
+                                return null;
+                              },
+                            ),
+                            const SizedBox(height: 16),
+
+                            // Retired Alumni Switch (Item 7)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.tint(
+                                  AppColors.heritageGold,
+                                  0.08,
+                                ),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: AppColors.heritageGold.withAlpha(80),
+                                ),
+                              ),
+                              child: SwitchListTile.adaptive(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                  'I am retired',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14,
+                                    color: AppColors.deepNavy,
+                                  ),
+                                ),
+                                subtitle: const Text(
+                                  'Provides recognition chip & relabels past employment',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                                value: _isRetired,
+                                onChanged: (v) => setState(() => _isRetired = v),
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+
+                            // Animated Professional / Retired Fields (Item 7)
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 300),
+                              child: Column(
+                                key: ValueKey<bool>(_isRetired),
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  TextFormField(
+                                    controller: _designationController,
+                                    decoration: InputDecoration(
+                                      labelText: _isRetired
+                                          ? 'Previous Designation *'
+                                          : 'Current Designation',
+                                      hintText: _isRetired
+                                          ? 'e.g. Chief Mining Engineer, Director'
+                                          : 'e.g. Senior Software Engineer, Director',
+                                    ),
+                                    validator: (v) {
+                                      if (_isRetired &&
+                                          (v == null || v.trim().isEmpty)) {
+                                        return 'Previous designation is required';
+                                      }
+                                      return null;
+                                    },
+                                  ),
+                                  const SizedBox(height: 14),
+                                  TextFormField(
+                                    controller: _organisationController,
+                                    decoration: InputDecoration(
+                                      labelText: _isRetired
+                                          ? 'Previous Organisation (from which you retired) *'
+                                          : 'Company / Organisation',
+                                      hintText: _isRetired
+                                          ? 'e.g. Coal India Ltd., ONGC'
+                                          : 'e.g. Google, Tata Steel',
+                                    ),
+                                    validator: (v) {
+                                      if (_isRetired &&
+                                          (v == null || v.trim().isEmpty)) {
+                                        return 'Previous organisation is required';
+                                      }
+                                      return null;
+                                    },
+                                  ),
+                                  if (_isRetired) ...[
+                                    const SizedBox(height: 14),
+                                    DropdownButtonFormField<int>(
+                                      initialValue: _selectedRetirementYear,
+                                      decoration: const InputDecoration(
+                                        labelText:
+                                            'Year of Retirement (Optional)',
+                                      ),
+                                      items: List.generate(
+                                        currentYear - 1950 + 1,
+                                        (i) {
+                                          final yr = currentYear - i;
+                                          return DropdownMenuItem(
+                                            value: yr,
+                                            child: Text('$yr'),
+                                          );
+                                        },
+                                      ),
+                                      onChanged: (yr) => setState(
+                                        () => _selectedRetirementYear = yr,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+
+                            // Location Fields
+                            TextFormField(
+                              controller: _addressController,
+                              decoration: const InputDecoration(
+                                labelText: 'Residential Address',
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextFormField(
+                                    controller: _cityController,
+                                    decoration: const InputDecoration(
+                                      labelText: 'City',
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: TextFormField(
+                                    controller: _stateController,
+                                    decoration: const InputDecoration(
+                                      labelText: 'State',
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              controller: _pincodeController,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'PIN Code',
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+
+                            Material(
+                              color: Colors.transparent,
+                              child: CheckboxListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                  'I consent to IIT (ISM) Dhanbad processing my alumni data in accordance with the institute Privacy Policy.',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                                value: _consentChecked,
                                 onChanged: (v) => setState(
-                                  () => _selectedBatchYear = v ?? 2020,
+                                  () => _consentChecked = v ?? false,
                                 ),
                               ),
-                              const SizedBox(height: 14),
-                              TextFormField(
-                                controller: _designationController,
-                                decoration: const InputDecoration(
-                                  labelText: 'Current Designation',
+                            ),
+                            const SizedBox(height: 20),
+
+                            Row(
+                              children: [
+                                OutlinedButton(
+                                  onPressed: () => setState(() => _step = 1),
+                                  child: const Text('Back'),
                                 ),
-                              ),
-                              const SizedBox(height: 14),
-                              TextFormField(
-                                controller: _organisationController,
-                                decoration: const InputDecoration(
-                                  labelText: 'Company / Organisation',
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                              TextFormField(
-                                controller: _addressController,
-                                decoration: const InputDecoration(
-                                  labelText: 'Residential Address',
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: TextFormField(
-                                      controller: _cityController,
-                                      decoration: const InputDecoration(
-                                        labelText: 'City',
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: TextFormField(
-                                      controller: _stateController,
-                                      decoration: const InputDecoration(
-                                        labelText: 'State',
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 14),
-                              TextFormField(
-                                controller: _pincodeController,
-                                keyboardType: TextInputType.number,
-                                decoration: const InputDecoration(
-                                  labelText: 'PIN Code',
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                              Material(
-                                color: Colors.transparent,
-                                child: CheckboxListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  title: const Text(
-                                    'I consent to IIT (ISM) Dhanbad processing my alumni data in accordance with the institute Privacy Policy.',
-                                    style: TextStyle(fontSize: 12),
-                                  ),
-                                  value: _consentChecked,
-                                  onChanged: (v) => setState(
-                                    () => _consentChecked = v ?? false,
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: FilledButton(
+                                    onPressed: _loading
+                                        ? null
+                                        : _submitRegistration,
+                                    child: _loading
+                                        ? const SizedBox(
+                                            height: 18,
+                                            width: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: Colors.white,
+                                            ),
+                                          )
+                                        : const Text('Submit Registration'),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(height: 20),
-                              Row(
-                                children: [
-                                  OutlinedButton(
-                                    onPressed: () => setState(() => _step = 1),
-                                    child: const Text('Back'),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: FilledButton(
-                                      onPressed: _loading
-                                          ? null
-                                          : _submitRegistration,
-                                      child: _loading
-                                          ? const SizedBox(
-                                              height: 18,
-                                              width: 18,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2,
-                                                color: Colors.white,
-                                              ),
-                                            )
-                                          : const Text('Submit Registration'),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ],
-                ),
+                ],
               ),
             ),
           ),
