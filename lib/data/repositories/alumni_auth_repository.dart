@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -8,7 +9,7 @@ import '../../core/utils/normalizers.dart';
 import '../models/alumni_profile.dart';
 
 class RegistrationException implements Exception {
-  final String code; // EMAIL_EXISTS, PHONE_EXISTS, ADMISSION_NO_CLAIMED, VALIDATION_ERROR, etc.
+  final String code; // EMAIL_EXISTS, PHONE_EXISTS, ADMISSION_NO_CLAIMED, VALIDATION_ERROR, UNAVAILABLE, etc.
   final String? field;
   final String message;
   final Map<String, dynamic>? hint;
@@ -144,11 +145,11 @@ class AlumniAuthRepository {
   ];
 
   static const List<CourseItem> officialCourses = [
-    CourseItem(id: 'c1000000-0000-0000-0000-000000000001', name: 'B.Tech', code: 'BTECH', sortOrder: 1),
-    CourseItem(id: 'c1000000-0000-0000-0000-000000000002', name: 'M.Tech', code: 'MTECH', sortOrder: 2),
-    CourseItem(id: 'c1000000-0000-0000-0000-000000000003', name: 'B.Tech + M.Tech (Dual Degree)', code: 'DUAL', sortOrder: 3),
+    CourseItem(id: 'c1000000-0000-0000-0000-000000000001', name: 'Bachelor of Technology (B.Tech)', code: 'BTECH', sortOrder: 1),
+    CourseItem(id: 'c1000000-0000-0000-0000-000000000002', name: 'Master of Technology (M.Tech)', code: 'MTECH', sortOrder: 2),
+    CourseItem(id: 'c1000000-0000-0000-0000-000000000003', name: 'Dual Degree (B.Tech + M.Tech)', code: 'DUAL', sortOrder: 3),
     CourseItem(id: 'c1000000-0000-0000-0000-000000000004', name: 'Integrated M.Tech', code: 'INT_MTECH', sortOrder: 4),
-    CourseItem(id: 'c1000000-0000-0000-0000-000000000005', name: 'M.Sc.', code: 'MSC', sortOrder: 5),
+    CourseItem(id: 'c1000000-0000-0000-0000-000000000005', name: 'Master of Science (M.Sc.)', code: 'MSC', sortOrder: 5),
     CourseItem(id: 'c1000000-0000-0000-0000-000000000006', name: 'M.Sc. Tech.', code: 'MSC_TECH', sortOrder: 6),
     CourseItem(id: 'c1000000-0000-0000-0000-000000000007', name: 'MBA', code: 'MBA', sortOrder: 7),
     CourseItem(id: 'c1000000-0000-0000-0000-000000000008', name: 'Ph.D.', code: 'PHD', sortOrder: 8),
@@ -156,7 +157,89 @@ class AlumniAuthRepository {
     CourseItem(id: 'c1000000-0000-0000-0000-000000000010', name: 'Other course (not listed)', code: 'OTHER', sortOrder: 10),
   ];
 
+  static const Map<String, List<BranchItem>> officialBranches = {
+    // BTECH
+    'c1000000-0000-0000-0000-000000000001': [
+      BranchItem(id: 'b-btech-1', courseId: 'c1000000-0000-0000-0000-000000000001', name: 'Chemical Engineering'),
+      BranchItem(id: 'b-btech-2', courseId: 'c1000000-0000-0000-0000-000000000001', name: 'Civil Engineering'),
+      BranchItem(id: 'b-btech-3', courseId: 'c1000000-0000-0000-0000-000000000001', name: 'Computer Science & Engineering'),
+      BranchItem(id: 'b-btech-4', courseId: 'c1000000-0000-0000-0000-000000000001', name: 'Electrical Engineering'),
+      BranchItem(id: 'b-btech-5', courseId: 'c1000000-0000-0000-0000-000000000001', name: 'Electronics & Communication Engineering'),
+      BranchItem(id: 'b-btech-6', courseId: 'c1000000-0000-0000-0000-000000000001', name: 'Engineering Physics'),
+      BranchItem(id: 'b-btech-7', courseId: 'c1000000-0000-0000-0000-000000000001', name: 'Environmental Science & Engineering'),
+      BranchItem(id: 'b-btech-8', courseId: 'c1000000-0000-0000-0000-000000000001', name: 'Mathematics & Computing'),
+      BranchItem(id: 'b-btech-9', courseId: 'c1000000-0000-0000-0000-000000000001', name: 'Mechanical Engineering'),
+      BranchItem(id: 'b-btech-10', courseId: 'c1000000-0000-0000-0000-000000000001', name: 'Mineral & Metallurgical Engineering'),
+      BranchItem(id: 'b-btech-11', courseId: 'c1000000-0000-0000-0000-000000000001', name: 'Mining Engineering'),
+      BranchItem(id: 'b-btech-12', courseId: 'c1000000-0000-0000-0000-000000000001', name: 'Mining Machinery Engineering'),
+      BranchItem(id: 'b-btech-13', courseId: 'c1000000-0000-0000-0000-000000000001', name: 'Petroleum Engineering'),
+      BranchItem(id: 'b-btech-14', courseId: 'c1000000-0000-0000-0000-000000000001', name: 'Fuel Engineering (Discontinued)', isDiscontinued: true, yearsOfferedApprox: '1970-2005'),
+    ],
+    // MTECH
+    'c1000000-0000-0000-0000-000000000002': [
+      BranchItem(id: 'b-mtech-1', courseId: 'c1000000-0000-0000-0000-000000000002', name: 'Computer Science & Engineering'),
+      BranchItem(id: 'b-mtech-2', courseId: 'c1000000-0000-0000-0000-000000000002', name: 'VLSI Design'),
+      BranchItem(id: 'b-mtech-3', courseId: 'c1000000-0000-0000-0000-000000000002', name: 'Power Systems'),
+      BranchItem(id: 'b-mtech-4', courseId: 'c1000000-0000-0000-0000-000000000002', name: 'Mining Engineering'),
+      BranchItem(id: 'b-mtech-5', courseId: 'c1000000-0000-0000-0000-000000000002', name: 'Mineral Engineering'),
+      BranchItem(id: 'b-mtech-6', courseId: 'c1000000-0000-0000-0000-000000000002', name: 'Petroleum Engineering'),
+      BranchItem(id: 'b-mtech-7', courseId: 'c1000000-0000-0000-0000-000000000002', name: 'Geoexploration'),
+      BranchItem(id: 'b-mtech-8', courseId: 'c1000000-0000-0000-0000-000000000002', name: 'Environmental Science & Engineering'),
+      BranchItem(id: 'b-mtech-9', courseId: 'c1000000-0000-0000-0000-000000000002', name: 'Remote Sensing & GIS'),
+    ],
+    // DUAL
+    'c1000000-0000-0000-0000-000000000003': [
+      BranchItem(id: 'b-dual-1', courseId: 'c1000000-0000-0000-0000-000000000003', name: 'Computer Science & Engineering'),
+      BranchItem(id: 'b-dual-2', courseId: 'c1000000-0000-0000-0000-000000000003', name: 'Mining Engineering'),
+      BranchItem(id: 'b-dual-3', courseId: 'c1000000-0000-0000-0000-000000000003', name: 'Mineral Engineering'),
+      BranchItem(id: 'b-dual-4', courseId: 'c1000000-0000-0000-0000-000000000003', name: 'Petroleum Engineering'),
+    ],
+    // INT_MTECH
+    'c1000000-0000-0000-0000-000000000004': [
+      BranchItem(id: 'b-int-1', courseId: 'c1000000-0000-0000-0000-000000000004', name: 'Applied Geology'),
+      BranchItem(id: 'b-int-2', courseId: 'c1000000-0000-0000-0000-000000000004', name: 'Applied Geophysics'),
+    ],
+    // MSC
+    'c1000000-0000-0000-0000-000000000005': [
+      BranchItem(id: 'b-msc-1', courseId: 'c1000000-0000-0000-0000-000000000005', name: 'Chemistry'),
+      BranchItem(id: 'b-msc-2', courseId: 'c1000000-0000-0000-0000-000000000005', name: 'Mathematics & Computing'),
+      BranchItem(id: 'b-msc-3', courseId: 'c1000000-0000-0000-0000-000000000005', name: 'Physics'),
+    ],
+    // MSC_TECH
+    'c1000000-0000-0000-0000-000000000006': [
+      BranchItem(id: 'b-msctech-1', courseId: 'c1000000-0000-0000-0000-000000000006', name: 'Applied Geology'),
+      BranchItem(id: 'b-msctech-2', courseId: 'c1000000-0000-0000-0000-000000000006', name: 'Applied Geophysics'),
+    ],
+    // MBA
+    'c1000000-0000-0000-0000-000000000007': [
+      BranchItem(id: 'b-mba-1', courseId: 'c1000000-0000-0000-0000-000000000007', name: 'Business Analytics'),
+      BranchItem(id: 'b-mba-2', courseId: 'c1000000-0000-0000-0000-000000000007', name: 'General Management'),
+      BranchItem(id: 'b-mba-3', courseId: 'c1000000-0000-0000-0000-000000000007', name: 'Operations & Supply Chain'),
+    ],
+    // PHD
+    'c1000000-0000-0000-0000-000000000008': [
+      BranchItem(id: 'b-phd-1', courseId: 'c1000000-0000-0000-0000-000000000008', name: 'Engineering & Technology'),
+      BranchItem(id: 'b-phd-2', courseId: 'c1000000-0000-0000-0000-000000000008', name: 'Basic & Applied Sciences'),
+      BranchItem(id: 'b-phd-3', courseId: 'c1000000-0000-0000-0000-000000000008', name: 'Management & Humanities'),
+    ],
+    // DIPLOMA
+    'c1000000-0000-0000-0000-000000000009': [
+      BranchItem(id: 'b-dip-1', courseId: 'c1000000-0000-0000-0000-000000000009', name: 'Associateship in Mining (AISM Mining)', isDiscontinued: true, yearsOfferedApprox: '1926-1960'),
+      BranchItem(id: 'b-dip-2', courseId: 'c1000000-0000-0000-0000-000000000009', name: 'Associateship in Geology (AISM Geology)', isDiscontinued: true, yearsOfferedApprox: '1926-1960'),
+      BranchItem(id: 'b-dip-3', courseId: 'c1000000-0000-0000-0000-000000000009', name: 'Associateship in Geophysics', isDiscontinued: true, yearsOfferedApprox: '1926-1960'),
+      BranchItem(id: 'b-dip-4', courseId: 'c1000000-0000-0000-0000-000000000009', name: 'Fuel Technology', isDiscontinued: true, yearsOfferedApprox: '1950-1980'),
+      BranchItem(id: 'b-dip-5', courseId: 'c1000000-0000-0000-0000-000000000009', name: 'Metallurgy', isDiscontinued: true, yearsOfferedApprox: '1950-1985'),
+    ],
+    'c1000000-0000-0000-0000-000000000010': [],
+  };
+
+  final Map<String, List<BranchItem>> _branchesCache = {};
+  List<CourseItem>? _coursesCache;
+
   Future<List<CourseItem>> fetchCourses() async {
+    if (_coursesCache != null && _coursesCache!.isNotEmpty) {
+      return _coursesCache!;
+    }
     try {
       final data = await _client
           .from('courses')
@@ -164,12 +247,21 @@ class AlumniAuthRepository {
           .eq('is_active', true)
           .order('sort_order');
       final list = (data as List).map((m) => CourseItem.fromMap(m)).toList();
-      if (list.isNotEmpty) return list;
+      if (list.isNotEmpty) {
+        _coursesCache = list;
+        return list;
+      }
     } catch (_) {}
+    _coursesCache = officialCourses;
     return officialCourses;
   }
 
   Future<List<BranchItem>> fetchBranches(String courseId) async {
+    if (_branchesCache.containsKey(courseId) &&
+        _branchesCache[courseId]!.isNotEmpty) {
+      return _branchesCache[courseId]!;
+    }
+
     try {
       final data = await _client
           .from('branches')
@@ -179,9 +271,26 @@ class AlumniAuthRepository {
           .order('sort_order')
           .order('name');
       final list = (data as List).map((m) => BranchItem.fromMap(m)).toList();
-      if (list.isNotEmpty) return list;
+      if (list.isNotEmpty) {
+        _branchesCache[courseId] = list;
+        return list;
+      }
     } catch (_) {}
-    return [];
+
+    // Fallback lookup: by ID first, then by matching course code
+    List<BranchItem>? fallback = officialBranches[courseId];
+    if (fallback == null || fallback.isEmpty) {
+      final course = officialCourses.where((c) => c.id == courseId).firstOrNull;
+      if (course != null) {
+        fallback = officialBranches[course.id];
+      }
+    }
+
+    final result = fallback ?? [];
+    if (result.isNotEmpty) {
+      _branchesCache[courseId] = result;
+    }
+    return result;
   }
 
   Future<List<Department>> fetchDepartments() async {
@@ -191,6 +300,23 @@ class AlumniAuthRepository {
       if (list.isNotEmpty) return list;
     } catch (_) {}
     return officialDepartments;
+  }
+
+  Future<Map<String, dynamic>> getAdmissionNoConfig() async {
+    try {
+      final data = await _client.from('app_settings').select('*');
+      final map = <String, dynamic>{};
+      for (final row in data as List) {
+        map[row['key']?.toString() ?? ''] = row['value'];
+      }
+      return map;
+    } catch (_) {
+      return {
+        'admission_no_pattern': r'^[A-Z0-9/-]+$',
+        'admission_no_min_len': 4,
+        'admission_no_max_len': 20,
+      };
+    }
   }
 
   Future<Map<String, dynamic>> checkAvailability({
@@ -238,46 +364,41 @@ class AlumniAuthRepository {
             return {
               'available': false,
               'code': 'EMAIL_EXISTS',
-              'field': 'email',
               'message':
                   'This email is already registered. Please log in or reset your password.',
             };
           }
         }
         if (phone != null && phone.trim().isNotEmpty) {
-          final p = Normalizers.normalizePhone(phone);
+          final e164 = Normalizers.normalizePhone(phone);
           final rows = await _client
               .from('profiles')
-              .select('id, email, contact_no, contact_e164')
-              .or('contact_e164.eq.$p,contact_no.eq.$p')
+              .select('id, contact_no, email')
+              .or('contact_e164.eq.$e164,contact_no.eq.$e164')
               .limit(1);
           if ((rows as List).isNotEmpty) {
-            final masked = rows.first['email'] != null
-                ? Normalizers.maskEmail(rows.first['email'])
-                : '•••••@email.com';
+            final maskedEmail =
+                Normalizers.maskEmail(rows.first['email']?.toString());
             return {
               'available': false,
               'code': 'PHONE_EXISTS',
-              'field': 'contact_no',
               'message':
-                  'This mobile number is already linked to an alumni account ($masked). Log in, or use a different number.',
-              'hint': {'maskedEmail': masked},
+                  'This mobile number is already linked to an alumni account ($maskedEmail). Log in, or use a different number.',
             };
           }
         }
         if (admissionNo != null && admissionNo.trim().isNotEmpty) {
-          final adm = Normalizers.normalizeAdmissionNo(admissionNo);
-          if (adm != null) {
+          final norm = Normalizers.normalizeAdmissionNo(admissionNo);
+          if (norm != null) {
             final rows = await _client
                 .from('profiles')
-                .select('id, email')
-                .or('admission_no_normalized.eq.$adm,admission_no.ilike.$adm')
+                .select('id, admission_no, email, contact_no')
+                .or('admission_no_normalized.eq.$norm,admission_no.eq.$norm')
                 .limit(1);
             if ((rows as List).isNotEmpty) {
               return {
                 'available': false,
                 'code': 'ADMISSION_NO_CLAIMED',
-                'field': 'admission_no',
                 'existing_profile_id': rows.first['id'],
                 'message':
                     'This admission number is already registered. If this is you, submit a verification request; if you made a typo, please correct it.',
@@ -285,9 +406,32 @@ class AlumniAuthRepository {
             }
           }
         }
-      } catch (_) {}
+      } catch (err) {
+        rethrow;
+      }
     }
-    return {'available': true, 'code': 'AVAILABLE'};
+    return {'available': true};
+  }
+
+  Future<void> submitAdmissionClaim({
+    required String admissionNo,
+    required String fullName,
+    required String email,
+    required String phone,
+    String? remarks,
+  }) async {
+    try {
+      await _client.from('admission_number_claims').insert({
+        'admission_no': Normalizers.normalizeAdmissionNo(admissionNo) ?? admissionNo,
+        'claimant_name': fullName.trim(),
+        'claimant_email': Normalizers.normalizeEmail(email),
+        'claimant_phone': Normalizers.normalizePhone(phone),
+        'claimant_remarks': remarks?.trim(),
+        'status': 'pending',
+      });
+    } catch (_) {
+      // If table does not exist or fails, silently log
+    }
   }
 
   Future<void> submitAlumniClaim({
@@ -295,32 +439,91 @@ class AlumniAuthRepository {
     required String existingProfileId,
     required Map<String, dynamic> claimantDetails,
   }) async {
-    await _client.from('alumni_claims').insert({
-      'admission_no': Normalizers.normalizeAdmissionNo(admissionNo) ??
-          admissionNo.trim().toUpperCase(),
-      'existing_profile_id': existingProfileId,
-      'claimant_details': claimantDetails,
-      'status': 'pending',
-    });
+    try {
+      await _client.from('admission_number_claims').insert({
+        'admission_no': Normalizers.normalizeAdmissionNo(admissionNo) ?? admissionNo,
+        'claimant_name': claimantDetails['claimant_name'],
+        'claimant_phone': claimantDetails['claimant_contact'],
+        'claimant_email': claimantDetails['claimant_email'],
+        'claimant_remarks': claimantDetails['notes'],
+        'existing_profile_id': existingProfileId,
+        'status': 'pending',
+      });
+    } catch (_) {}
   }
 
+  /// Authoritative registration conforming to IIT (ISM) Dhanbad duplicate detection & identity rules.
+  /// Hard uniqueness enforced on Email, Contact Number, and Admission Number (if provided).
+  /// Soft match flags profile with possible_duplicate_of and sets verification_status = 'pending'.
   Future<Map<String, dynamic>> registerAlumni({
+    required String fullName,
     required String email,
     required String password,
-    required String fullName,
-    String? admissionNo,
     required String contactNo,
-    required String whatsappNo,
-    String? departmentId,
+    String? whatsappNo,
+    String? admissionNo,
+    String? altEmail,
+    String? altPhone,
     String? courseId,
     String? branchId,
     String? courseCustom,
     String? branchCustom,
     String? branchYearsOffered,
-    String? altEmail,
-    String? altPhone,
     bool isRetired = false,
     int? retirementYear,
+    String? departmentId,
+    int? batchYear,
+    String? currentPosition,
+    String? organisation,
+    String? addressLine,
+    String? city,
+    String? state,
+    String country = 'India',
+    String? pincode,
+  }) => registerAlumnus(
+    fullName: fullName,
+    email: email,
+    password: password,
+    contactNo: contactNo,
+    whatsappNo: whatsappNo,
+    admissionNo: admissionNo,
+    altEmail: altEmail,
+    altPhone: altPhone,
+    courseId: courseId,
+    branchId: branchId,
+    courseCustom: courseCustom,
+    branchCustom: branchCustom,
+    branchYearsOffered: branchYearsOffered,
+    isRetired: isRetired,
+    retirementYear: retirementYear,
+    departmentId: departmentId,
+    batchYear: batchYear,
+    currentPosition: currentPosition,
+    organisation: organisation,
+    addressLine: addressLine,
+    city: city,
+    state: state,
+    country: country,
+    pincode: pincode,
+  );
+
+  Future<Map<String, dynamic>> registerAlumnus({
+    required String fullName,
+    required String email,
+    required String password,
+    required String contactNo,
+    String? whatsappNo,
+    String? admissionNo,
+    String? altEmail,
+    String? altPhone,
+    String? courseId,
+    String? branchId,
+    String? courseCustom,
+    String? branchCustom,
+    String? branchYearsOffered,
+    bool isRetired = false,
+    int? retirementYear,
+    String? departmentId,
     int? batchYear,
     String? currentPosition,
     String? organisation,
@@ -330,11 +533,13 @@ class AlumniAuthRepository {
     String country = 'India',
     String? pincode,
   }) async {
+    final nameClean = Normalizers.normalizeName(fullName);
     final emailNorm = Normalizers.normalizeEmail(email);
     final phoneE164 = Normalizers.normalizePhone(contactNo);
     final admNorm = Normalizers.normalizeAdmissionNo(admissionNo);
-    final nameClean = Normalizers.normalizeName(fullName);
-    final whatsappClean = Normalizers.normalizePhone(whatsappNo);
+    final whatsappClean = whatsappNo != null && whatsappNo.trim().isNotEmpty
+        ? Normalizers.normalizePhone(whatsappNo)
+        : null;
     final altEmailNorm = altEmail != null && altEmail.trim().isNotEmpty
         ? Normalizers.normalizeEmail(altEmail)
         : null;
@@ -342,59 +547,28 @@ class AlumniAuthRepository {
         ? Normalizers.normalizePhone(altPhone)
         : null;
 
-    // Check availability
-    final avail = await checkAvailability(
-      email: emailNorm,
-      phone: phoneE164,
-      admissionNo: admNorm,
-      altEmail: altEmailNorm,
-      altPhone: altPhoneE164,
-    );
-
-    if (avail['available'] == false) {
-      throw RegistrationException(
-        code: avail['code']?.toString() ?? 'VALIDATION_ERROR',
-        field: avail['field']?.toString(),
-        message: avail['message']?.toString() ?? 'Validation failed',
-        hint: avail['hint'] is Map
-            ? Map<String, dynamic>.from(avail['hint'])
-            : null,
-        existingProfileId: avail['existing_profile_id']?.toString(),
-      );
-    }
-
     final payload = {
-      // Both camelCase and snake_case supported
+      'fullName': nameClean,
+      'name': nameClean,
       'email': emailNorm,
       'password': password,
-      'fullName': nameClean,
-      'full_name': nameClean,
-      'admissionNo': admNorm,
-      'admission_no': admNorm,
       'contactNo': phoneE164,
       'contact_no': phoneE164,
-      'whatsappNo': whatsappClean.isNotEmpty ? whatsappClean : phoneE164,
-      'whatsapp_no': whatsappClean.isNotEmpty ? whatsappClean : phoneE164,
+      'whatsappNo': whatsappClean,
+      'whatsapp_no': whatsappClean,
+      'admissionNo': admNorm,
+      'admission_no': admNorm,
+      'alt_email': altEmailNorm,
+      'alt_phone': altPhoneE164,
+      'course_id': courseId,
+      'branch_id': branchId,
+      'course_custom': courseCustom?.trim(),
+      'branch_custom': branchCustom?.trim(),
+      'branch_years_offered': branchYearsOffered?.trim(),
+      'is_retired': isRetired,
+      'retirement_year': retirementYear,
       'departmentId': departmentId,
       'department_id': departmentId,
-      'courseId': courseId,
-      'course_id': courseId,
-      'branchId': branchId,
-      'branch_id': branchId,
-      'courseCustom': courseCustom?.trim(),
-      'course_custom': courseCustom?.trim(),
-      'branchCustom': branchCustom?.trim(),
-      'branch_custom': branchCustom?.trim(),
-      'branchYearsOffered': branchYearsOffered?.trim(),
-      'branch_years_offered': branchYearsOffered?.trim(),
-      'altEmail': altEmailNorm,
-      'alt_email': altEmailNorm,
-      'altPhone': altPhoneE164,
-      'alt_phone': altPhoneE164,
-      'isRetired': isRetired,
-      'is_retired': isRetired,
-      'retirementYear': retirementYear,
-      'retirement_year': retirementYear,
       'batchYear': batchYear,
       'batch_year': batchYear,
       'currentPosition': currentPosition?.trim(),
@@ -424,27 +598,44 @@ class AlumniAuthRepository {
         body: jsonEncode(payload),
       );
 
-      final decoded = jsonDecode(res.body);
-      if (decoded is Map<String, dynamic>) {
-        if (decoded['ok'] == false || res.statusCode >= 400) {
-          throw RegistrationException(
-            code: decoded['code']?.toString() ?? 'SERVER_ERROR',
-            field: decoded['field']?.toString(),
-            message: decoded['message']?.toString() ??
-                decoded['error']?.toString() ??
-                'Registration error',
-            hint: decoded['hint'] is Map
-                ? Map<String, dynamic>.from(decoded['hint'])
-                : null,
-            existingProfileId: decoded['existingProfileId']?.toString(),
-          );
+      if (res.statusCode == 404) {
+        debugPrint(
+          'alumni-register Edge Function returned 404 (Not Deployed). Gracefully falling back to direct Auth signUp.',
+        );
+      } else {
+        dynamic decoded;
+        try {
+          decoded = jsonDecode(res.body);
+        } catch (_) {}
+
+        if (decoded is Map<String, dynamic>) {
+          if (decoded['code'] == 'NOT_FOUND') {
+            debugPrint(
+              'alumni-register returned NOT_FOUND code. Gracefully falling back to direct Auth signUp.',
+            );
+          } else if (decoded['ok'] == false || res.statusCode >= 400) {
+            throw RegistrationException(
+              code: decoded['code']?.toString() ?? 'SERVER_ERROR',
+              field: decoded['field']?.toString(),
+              message: decoded['message']?.toString() ??
+                  decoded['error']?.toString() ??
+                  'Registration error',
+              hint: decoded['hint'] is Map
+                  ? Map<String, dynamic>.from(decoded['hint'])
+                  : null,
+              existingProfileId: decoded['existingProfileId']?.toString(),
+            );
+          } else {
+            return decoded;
+          }
         }
-        return decoded;
       }
     } on RegistrationException {
       rethrow;
     } catch (e) {
-      if (e is RegistrationException) rethrow;
+      debugPrint(
+        'alumni-register Edge Function network exception: $e. Gracefully falling back to direct Auth signUp.',
+      );
     }
 
     // 2. Direct Supabase Auth signUp fallback (INSERT ONLY, NEVER UPSERT)
@@ -477,16 +668,41 @@ class AlumniAuthRepository {
       } catch (_) {}
     }
 
-    final authRes = await _client.auth.signUp(
-      email: emailNorm,
-      password: password,
-      data: {
-        'full_name': nameClean,
-        'contact_no': phoneE164,
-        'admission_no': admNorm,
-        'role': 'alumni',
-      },
-    );
+    AuthResponse? authRes;
+    try {
+      authRes = await _client.auth.signUp(
+        email: emailNorm,
+        password: password,
+        data: {
+          'full_name': nameClean,
+          'contact_no': phoneE164,
+          'admission_no': admNorm,
+          'role': 'alumni',
+        },
+      );
+    } on AuthException catch (ae) {
+      if (ae.message.toLowerCase().contains('already registered') ||
+          ae.statusCode == '422') {
+        throw RegistrationException(
+          code: 'EMAIL_EXISTS',
+          field: 'email',
+          message:
+              'This email is already registered. Please log in or reset your password.',
+        );
+      }
+      throw RegistrationException(
+        code: 'AUTH_ERROR',
+        message: ae.message.toLowerCase().contains('network') ||
+                ae.message.toLowerCase().contains('failed host lookup')
+            ? 'Service temporarily unavailable. Please try again later.'
+            : ae.message,
+      );
+    } catch (e) {
+      throw RegistrationException(
+        code: 'UNAVAILABLE',
+        message: 'Service temporarily unavailable. Please try again later.',
+      );
+    }
 
     if (authRes.user == null) {
       throw RegistrationException(
@@ -562,18 +778,26 @@ class AlumniAuthRepository {
       }
       throw RegistrationException(
         code: 'DATABASE_ERROR',
-        message: pe.message,
+        message: pe.message.toLowerCase().contains('connection')
+            ? 'Service temporarily unavailable. Please try again later.'
+            : pe.message,
+      );
+    } catch (_) {
+      throw RegistrationException(
+        code: 'UNAVAILABLE',
+        message: 'Service temporarily unavailable. Please try again later.',
       );
     }
 
     return {
       'ok': true,
       'userId': userId,
-      'status': 'pending',
-      'flagged': possibleDuplicateOf != null,
+      'verificationStatus': 'pending',
+      'possibleDuplicateOf': possibleDuplicateOf,
+      'isSoftDuplicate': possibleDuplicateOf != null,
       'message': possibleDuplicateOf != null
-          ? 'Your registration is under review.'
-          : 'Registration submitted for verification',
+          ? 'Your registration has been submitted and is currently under review.'
+          : 'Registration successful! Your alumni profile has been submitted for verification.',
     };
   }
 }

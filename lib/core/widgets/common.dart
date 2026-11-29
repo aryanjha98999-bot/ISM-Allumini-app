@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
+export 'password_field.dart';
 
 class CentenaryRibbon extends StatelessWidget {
   const CentenaryRibbon({super.key, this.compact = false});

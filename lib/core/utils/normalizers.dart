@@ -41,14 +41,27 @@ class Normalizers {
     return '';
   }
 
-  /// Normalized admission number: trimmed, uppercase, strips spaces and special chars.
-  /// E.g. ' 25je0133 ' -> '25JE0133', 'ism 12345' -> 'ISM12345', '98-je-0124' -> '98JE0124'
+  /// Normalized admission number: trimmed, uppercase, strips whitespace and special chars.
+  /// E.g. ' 25je0133 ' -> '25JE0133', 'ism 12345' -> 'ISM12345', '25-je-0133' -> '25JE0133'
   /// Returns null if empty.
   static String? normalizeAdmissionNo(String? adm) {
     if (adm == null) return null;
     final cleaned =
         adm.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toUpperCase().trim();
     return cleaned.isEmpty ? null : cleaned;
+  }
+
+  /// Lenient admission number format validator (4-20 chars, allowed: A-Z, 0-9, '/', '-')
+  static bool isValidAdmissionNoFormat(
+    String? adm, {
+    int minLen = 4,
+    int maxLen = 20,
+    String pattern = r'^[A-Z0-9/-]+$',
+  }) {
+    if (adm == null) return false;
+    final trimmed = adm.trim().toUpperCase();
+    if (trimmed.length < minLen || trimmed.length > maxLen) return false;
+    return RegExp(pattern).hasMatch(trimmed);
   }
 
   /// Normalized name: trims, collapses multiple spaces into one.

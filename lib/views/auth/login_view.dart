@@ -17,7 +17,6 @@ class _LoginViewState extends ConsumerState<LoginView> {
   final _formKey = GlobalKey<FormState>();
   final _identifierController = TextEditingController();
   final _passwordController = TextEditingController();
-  bool _obscure = true;
   bool _loading = false;
 
   @override
@@ -151,25 +150,11 @@ class _LoginViewState extends ConsumerState<LoginView> {
                                 },
                               ),
                               const SizedBox(height: 16),
-                              TextFormField(
+                              PasswordField(
                                 controller: _passwordController,
-                                obscureText: _obscure,
-                                autofillHints: const [AutofillHints.password],
-                                decoration: InputDecoration(
-                                  labelText: 'Password',
-                                  prefixIcon: const Icon(
-                                    Icons.lock_outline,
-                                    color: AppColors.deepNavy,
-                                  ),
-                                  suffixIcon: IconButton(
-                                    icon: Icon(
-                                      _obscure
-                                          ? Icons.visibility
-                                          : Icons.visibility_off,
-                                    ),
-                                    onPressed: () =>
-                                        setState(() => _obscure = !_obscure),
-                                  ),
+                                prefixIcon: const Icon(
+                                  Icons.lock_outline,
+                                  color: AppColors.deepNavy,
                                 ),
                                 validator: (v) => (v == null || v.isEmpty)
                                     ? 'Enter your password'

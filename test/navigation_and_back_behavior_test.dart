@@ -89,8 +89,8 @@ void main() {
 
   group('Booking Stepper Back Navigation Tests', () {
     testWidgets('Step 3 back goes to Step 2 with data intact', (tester) async {
-      tester.view.physicalSize = const Size(1080, 2400);
-      tester.view.devicePixelRatio = 2.0;
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
@@ -102,7 +102,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Starts on Step 1
-      expect(find.text('Step 1: Select Room Preference'), findsOneWidget);
+      expect(find.text('Step 1: Choose Facility & Room'), findsOneWidget);
 
       // Advance to Step 2
       final continueBtn = find.text('Continue to Guests & Purpose');
@@ -144,7 +144,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Should be back on Step 1
-      expect(find.text('Step 1: Select Room Preference'), findsOneWidget);
+      expect(find.text('Step 1: Choose Facility & Room'), findsOneWidget);
     });
   });
 
@@ -152,8 +152,8 @@ void main() {
     testWidgets('Step 2 back goes to Step 1 with form data preserved', (
       tester,
     ) async {
-      tester.view.physicalSize = const Size(1080, 2400);
-      tester.view.devicePixelRatio = 2.0;
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();

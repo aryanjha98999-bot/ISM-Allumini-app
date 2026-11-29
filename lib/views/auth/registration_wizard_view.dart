@@ -6,9 +6,21 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/providers.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/normalizers.dart';
 import '../../core/widgets/common.dart';
 import '../../data/models/alumni_profile.dart';
 import '../../data/repositories/alumni_auth_repository.dart';
+
+/// 7 Discrete States for Admission Number validation indicator (Bug 3)
+enum AdmissionStatus {
+  empty, // 1. Empty: no icon
+  typing, // 2. Typing / debounce (500ms): subtle waiting icon
+  checking, // 3. Checking spinner: CircularProgressIndicator
+  valid, // 4. Valid format ✓: Icons.check_circle, green AppColors.success
+  invalid, // 5. Invalid format ✗: Icons.cancel, red AppColors.error
+  claimed, // 6. Already registered ⚠: Icons.warning_amber_rounded, amber AppColors.warning
+  networkError, // 7. Network error !: Icons.sync_problem, retry button
+}
 
 class RegistrationWizardView extends ConsumerStatefulWidget {
   const RegistrationWizardView({super.key});
@@ -35,6 +47,7 @@ class _RegistrationWizardViewState
   // Step 2: Academic & Professional Credentials
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
   final _altEmailController = TextEditingController();
   final _altPhoneController = TextEditingController();
 
@@ -80,9 +93,10 @@ class _RegistrationWizardViewState
   bool _altPhoneAvailable = false;
   String? _altPhoneError;
 
+  // Admission Number state machine (Bug 3)
   Timer? _admissionDebounce;
-  bool _admissionChecking = false;
-  bool _admissionAvailable = false;
+  int _admissionSeq = 0;
+  AdmissionStatus _admissionStatus = AdmissionStatus.empty;
   String? _admissionError;
   String? _claimedProfileId;
 
@@ -112,6 +126,7 @@ class _RegistrationWizardViewState
 
     _emailController.dispose();
     _passwordController.dispose();
+    _confirmPasswordController.dispose();
     _altEmailController.dispose();
     _altPhoneController.dispose();
 
@@ -229,49 +244,126 @@ class _RegistrationWizardViewState
     });
   }
 
+  /// 7-state admission number checking with cancellation token & lenient format (Bug 3)
   void _onAdmissionChanged() {
     final text = _admissionNoController.text.trim();
     _admissionDebounce?.cancel();
+    _admissionSeq++;
+    final seq = _admissionSeq;
+
     if (text.isEmpty || _dontRememberAdmission) {
       setState(() {
-        _admissionChecking = false;
-        _admissionAvailable = false;
+        _admissionStatus = AdmissionStatus.empty;
         _admissionError = null;
         _claimedProfileId = null;
       });
       return;
     }
 
+    setState(() {
+      _admissionStatus = AdmissionStatus.typing;
+      _admissionError = null;
+    });
+
     _admissionDebounce = Timer(const Duration(milliseconds: 500), () async {
-      if (!mounted) return;
+      if (!mounted || seq != _admissionSeq) return;
+
+      // 1. Lenient client-side format check: 4-20 chars, letters, numbers, '/', '-'
+      if (!Normalizers.isValidAdmissionNoFormat(text)) {
+        setState(() {
+          _admissionStatus = AdmissionStatus.invalid;
+          _admissionError =
+              'Allowed: 4-20 characters (letters, numbers, "/", "-")';
+        });
+        return;
+      }
+
       setState(() {
-        _admissionChecking = true;
+        _admissionStatus = AdmissionStatus.checking;
         _admissionError = null;
       });
+
       try {
         final repo = ref.read(authRepoProvider);
         final res = await repo.checkAvailability(admissionNo: text);
-        if (!mounted) return;
+        if (!mounted || seq != _admissionSeq) return;
+
         if (res['available'] == false &&
             res['code'] == 'ADMISSION_NO_CLAIMED') {
           setState(() {
-            _admissionChecking = false;
-            _admissionAvailable = false;
-            _admissionError = res['message']?.toString();
+            _admissionStatus = AdmissionStatus.claimed;
+            _admissionError = res['message']?.toString() ??
+                'This admission number is already registered.';
             _claimedProfileId = res['existing_profile_id']?.toString();
           });
         } else {
           setState(() {
-            _admissionChecking = false;
-            _admissionAvailable = true;
+            _admissionStatus = AdmissionStatus.valid;
             _admissionError = null;
             _claimedProfileId = null;
           });
         }
       } catch (_) {
-        if (mounted) setState(() => _admissionChecking = false);
+        if (!mounted || seq != _admissionSeq) return;
+        setState(() {
+          _admissionStatus = AdmissionStatus.networkError;
+          _admissionError =
+              'Network error checking availability. Tap icon to retry.';
+        });
       }
     });
+  }
+
+  Widget? _buildAdmissionSuffixIcon() {
+    switch (_admissionStatus) {
+      case AdmissionStatus.empty:
+        return null;
+      case AdmissionStatus.typing:
+        return const Tooltip(
+          message: 'Typing...',
+          child: Padding(
+            padding: EdgeInsets.all(12),
+            child: SizedBox(
+              width: 16,
+              height: 16,
+              child: Icon(Icons.edit_outlined, size: 16, color: AppColors.muted),
+            ),
+          ),
+        );
+      case AdmissionStatus.checking:
+        return const Padding(
+          padding: EdgeInsets.all(12),
+          child: SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: AppColors.heritageGold,
+            ),
+          ),
+        );
+      case AdmissionStatus.valid:
+        return const Tooltip(
+          message: 'Admission number format valid & available',
+          child: Icon(Icons.check_circle, color: AppColors.success),
+        );
+      case AdmissionStatus.invalid:
+        return const Tooltip(
+          message: 'Invalid admission number format',
+          child: Icon(Icons.cancel, color: AppColors.error),
+        );
+      case AdmissionStatus.claimed:
+        return const Tooltip(
+          message: 'Admission number already registered',
+          child: Icon(Icons.warning_amber_rounded, color: AppColors.warning),
+        );
+      case AdmissionStatus.networkError:
+        return IconButton(
+          tooltip: 'Retry checking availability',
+          icon: const Icon(Icons.sync_problem, color: AppColors.warning),
+          onPressed: _onAdmissionChanged,
+        );
+    }
   }
 
   void _onEmailChanged() {
@@ -518,19 +610,28 @@ class _RegistrationWizardViewState
       } else if (e.code == 'ALT_PHONE_EXISTS') {
         setState(() => _altPhoneError = e.message);
       } else {
+        final isUnavailable = e.code == 'UNAVAILABLE' ||
+            e.code == 'NOT_FOUND' ||
+            e.message.toLowerCase().contains('not found') ||
+            e.message.toLowerCase().contains('temporarily') ||
+            e.message.toLowerCase().contains('failed host lookup');
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: AppColors.error,
-            content: Text(e.message),
+            content: Text(
+              isUnavailable
+                  ? 'Service temporarily unavailable. Please try again later.'
+                  : e.message,
+            ),
           ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
+          const SnackBar(
             backgroundColor: AppColors.error,
-            content: Text(e.toString().replaceAll('Exception: ', '')),
+            content: Text('Service temporarily unavailable. Please try again later.'),
           ),
         );
       }
@@ -671,7 +772,7 @@ class _RegistrationWizardViewState
                     Form(
                       key: _step1Key,
                       child: SectionCard(
-                        title: 'Step 1: Core Identification',
+                        title: 'Step 1: Core Information',
                         subtitle: 'Primary contact & verification records',
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -680,44 +781,41 @@ class _RegistrationWizardViewState
                               controller: _nameController,
                               decoration: const InputDecoration(
                                 labelText: 'Full Name *',
-                                hintText: 'Enter your full name as per institute records',
+                                hintText:
+                                    'Enter your full name as per institute records',
                               ),
                               validator: (v) =>
                                   (v == null || v.trim().isEmpty)
-                                  ? 'Name is required'
-                                  : null,
+                                      ? 'Name is required'
+                                      : null,
                             ),
                             const SizedBox(height: 14),
+
+                            // Admission Number with 7 discrete states (Bug 3)
                             if (!_dontRememberAdmission) ...[
                               TextFormField(
                                 controller: _admissionNoController,
                                 decoration: InputDecoration(
                                   labelText: 'Admission Number *',
-                                  hintText: 'e.g. 19JE0001 or 85MIN012',
-                                  suffixIcon: _admissionChecking
-                                      ? const Padding(
-                                          padding: EdgeInsets.all(12),
-                                          child: SizedBox(
-                                            width: 16,
-                                            height: 16,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                            ),
-                                          ),
-                                        )
-                                      : (_admissionAvailable
-                                          ? const Icon(Icons.check_circle,
-                                              color: AppColors.success)
-                                          : (_admissionError != null
-                                              ? const Icon(Icons.error,
-                                                  color: AppColors.error)
-                                              : null)),
+                                  hintText: 'e.g. 19JE0001, 93/ME/012, or ISM-1234',
+                                  helperText:
+                                      'Allowed: 4-20 chars (letters, numbers, "/", "-")',
+                                  suffixIcon: _buildAdmissionSuffixIcon(),
                                 ),
                                 validator: (v) {
                                   if (_dontRememberAdmission) return null;
-                                  return (v == null || v.trim().isEmpty)
-                                      ? 'Admission number is required'
-                                      : null;
+                                  final val = v?.trim() ?? '';
+                                  if (val.isEmpty) {
+                                    return 'Admission number is required';
+                                  }
+                                  if (!Normalizers.isValidAdmissionNoFormat(val)) {
+                                    return 'Allowed: 4-20 characters (letters, numbers, "/", "-")';
+                                  }
+                                  if (_admissionStatus ==
+                                      AdmissionStatus.claimed) {
+                                    return 'This admission number is already registered';
+                                  }
+                                  return null;
                                 },
                               ),
                               if (_admissionError != null) ...[
@@ -726,12 +824,18 @@ class _RegistrationWizardViewState
                                   padding: const EdgeInsets.all(10),
                                   decoration: BoxDecoration(
                                     color: AppColors.tint(
-                                      AppColors.warning,
+                                      _admissionStatus == AdmissionStatus.claimed
+                                          ? AppColors.warning
+                                          : AppColors.error,
                                       0.1,
                                     ),
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
-                                      color: AppColors.warning.withAlpha(120),
+                                      color: (_admissionStatus ==
+                                                  AdmissionStatus.claimed
+                                              ? AppColors.warning
+                                              : AppColors.error)
+                                          .withAlpha(120),
                                     ),
                                   ),
                                   child: Column(
@@ -740,47 +844,57 @@ class _RegistrationWizardViewState
                                     children: [
                                       Text(
                                         _admissionError!,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w600,
-                                          color: AppColors.warning,
+                                          color: _admissionStatus ==
+                                                  AdmissionStatus.claimed
+                                              ? AppColors.warning
+                                              : AppColors.error,
                                         ),
                                       ),
-                                      const SizedBox(height: 8),
-                                      Row(
-                                        children: [
-                                          OutlinedButton(
-                                            style: OutlinedButton.styleFrom(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 10,
-                                                vertical: 4,
+                                      if (_admissionStatus ==
+                                          AdmissionStatus.claimed) ...[
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          children: [
+                                            OutlinedButton(
+                                              style: OutlinedButton.styleFrom(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 10,
+                                                  vertical: 4,
+                                                ),
+                                                minimumSize: const Size(0, 32),
                                               ),
-                                              minimumSize: const Size(0, 32),
+                                              onPressed: () => setState(() {
+                                                _admissionNoController.clear();
+                                                _admissionStatus =
+                                                    AdmissionStatus.empty;
+                                                _admissionError = null;
+                                              }),
+                                              child: const Text('Fix Number',
+                                                  style: TextStyle(fontSize: 12)),
                                             ),
-                                            onPressed: () => setState(() =>
-                                                _admissionNoController.clear()),
-                                            child: const Text('Fix Number',
-                                                style: TextStyle(fontSize: 12)),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          FilledButton.tonal(
-                                            style: FilledButton.styleFrom(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 10,
-                                                vertical: 4,
+                                            const SizedBox(width: 8),
+                                            FilledButton.tonal(
+                                              style: FilledButton.styleFrom(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 10,
+                                                  vertical: 4,
+                                                ),
+                                                minimumSize: const Size(0, 32),
                                               ),
-                                              minimumSize: const Size(0, 32),
+                                              onPressed: _openClaimDialog,
+                                              child: const Text(
+                                                'Request Verification',
+                                                style: TextStyle(fontSize: 12),
+                                              ),
                                             ),
-                                            onPressed: _openClaimDialog,
-                                            child: const Text(
-                                              'Request Verification',
-                                              style: TextStyle(fontSize: 12),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
+                                          ],
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
@@ -809,7 +923,7 @@ class _RegistrationWizardViewState
                                   _dontRememberAdmission = v ?? false;
                                   if (_dontRememberAdmission) {
                                     _admissionError = null;
-                                    _admissionAvailable = false;
+                                    _admissionStatus = AdmissionStatus.empty;
                                   }
                                 }),
                               ),
@@ -908,6 +1022,16 @@ class _RegistrationWizardViewState
                                     );
                                     return;
                                   }
+                                  if (_admissionStatus == AdmissionStatus.claimed) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        backgroundColor: AppColors.warning,
+                                        content: Text(
+                                            'Please fix admission number or submit verification claim before continuing.'),
+                                      ),
+                                    );
+                                    return;
+                                  }
                                   if (_step1Key.currentState!.validate()) {
                                     setState(() => _step = 2);
                                   }
@@ -924,7 +1048,7 @@ class _RegistrationWizardViewState
                     Form(
                       key: _step2Key,
                       child: SectionCard(
-                        title: 'Step 2: Heritage, Course & Career',
+                        title: 'Step 2: Heritage & Career',
                         subtitle: 'Academic degree and professional profile',
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -957,8 +1081,8 @@ class _RegistrationWizardViewState
                               ),
                               validator: (v) =>
                                   (v == null || !v.contains('@'))
-                                  ? 'Enter a valid email'
-                                  : null,
+                                      ? 'Enter a valid email'
+                                      : null,
                             ),
                             if (_emailError != null) ...[
                               const SizedBox(height: 6),
@@ -1043,17 +1167,36 @@ class _RegistrationWizardViewState
                             ],
                             const SizedBox(height: 14),
 
-                            // Password
-                            TextFormField(
+                            // Password with show/hide toggle & strength hint (Bug 2)
+                            PasswordField(
                               controller: _passwordController,
-                              obscureText: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Create Password *',
-                                hintText: 'Minimum 6 characters',
-                              ),
+                              labelText: 'Create Password *',
+                              hintText: 'Minimum 6 characters',
+                              showStrengthHint: true,
+                              autofillHints: const [AutofillHints.newPassword],
+                              textInputAction: TextInputAction.next,
                               validator: (v) => (v == null || v.length < 6)
                                   ? 'Password must be at least 6 characters'
                                   : null,
+                            ),
+                            const SizedBox(height: 14),
+
+                            // Confirm Password with show/hide toggle & matching validator (Bug 2)
+                            PasswordField(
+                              controller: _confirmPasswordController,
+                              labelText: 'Confirm Password *',
+                              hintText: 'Re-enter your password',
+                              autofillHints: const [AutofillHints.newPassword],
+                              textInputAction: TextInputAction.next,
+                              validator: (v) {
+                                if (v == null || v.isEmpty) {
+                                  return 'Please confirm your password';
+                                }
+                                if (v != _passwordController.text) {
+                                  return 'Passwords do not match';
+                                }
+                                return null;
+                              },
                             ),
                             const SizedBox(height: 14),
 
@@ -1141,7 +1284,8 @@ class _RegistrationWizardViewState
                               validator: (v) {
                                 final val = v?.trim() ?? '';
                                 if (val.isEmpty) return null;
-                                final digits = val.replaceAll(RegExp(r'\D'), '');
+                                final digits =
+                                    val.replaceAll(RegExp(r'\D'), '');
                                 if (digits.length < 10) {
                                   return 'Enter at least 10 digits';
                                 }
@@ -1164,7 +1308,7 @@ class _RegistrationWizardViewState
                             ],
                             const SizedBox(height: 18),
 
-                            // Course Dropdown (Item 5)
+                            // Course Dropdown (Item 5 & Bug 1)
                             coursesAsync.when(
                               data: (courses) =>
                                   DropdownButtonFormField<CourseItem>(
@@ -1182,8 +1326,11 @@ class _RegistrationWizardViewState
                                 onChanged: (c) {
                                   setState(() {
                                     _selectedCourse = c;
+                                    // Reset branch state whenever course changes (Bug 1)
                                     _selectedBranch = null;
                                     _isCustomBranch = false;
+                                    _customBranchController.clear();
+                                    _customYearsOfferedController.clear();
                                   });
                                 },
                                 validator: (v) => v == null
@@ -1191,8 +1338,21 @@ class _RegistrationWizardViewState
                                     : null,
                               ),
                               loading: () => const LinearProgressIndicator(),
-                              error: (err, stack) =>
-                                  const Text('Error loading courses'),
+                              error: (err, stack) => Row(
+                                children: [
+                                  const Expanded(
+                                    child: Text(
+                                      'Error loading courses',
+                                      style: TextStyle(color: AppColors.error),
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed: () =>
+                                        ref.refresh(coursesProvider),
+                                    child: const Text('Retry'),
+                                  ),
+                                ],
+                              ),
                             ),
                             const SizedBox(height: 14),
 
@@ -1202,73 +1362,208 @@ class _RegistrationWizardViewState
                                 controller: _customCourseController,
                                 decoration: const InputDecoration(
                                   labelText: 'Course Name *',
-                                  hintText: 'e.g. Executive MBA, Diploma, etc.',
+                                  hintText:
+                                      'e.g. Executive MBA, Diploma, etc.',
                                 ),
-                                validator: (v) => (v == null || v.trim().length < 2)
-                                    ? 'Enter course name (2-80 characters)'
-                                    : null,
+                                validator: (v) =>
+                                    (v == null || v.trim().length < 2)
+                                        ? 'Enter course name (2-80 characters)'
+                                        : null,
                               ),
                               const SizedBox(height: 14),
                             ],
 
-                            // Branch Dropdown (Item 5)
+                            // Branch Dropdown with Shimmer, Retry, Empty-State & Not Listed Option (Bug 1)
                             if (_selectedCourse != null &&
                                 _selectedCourse?.code != 'OTHER') ...[
                               branchesAsync?.when(
                                     data: (branches) {
-                                      return DropdownButtonFormField<String>(
-                                        initialValue: _isCustomBranch
-                                            ? '__CUSTOM__'
-                                            : _selectedBranch?.id,
-                                        decoration: const InputDecoration(
-                                          labelText:
-                                              'Branch / Specialisation *',
-                                          hintText:
-                                              'Select branch or write custom below',
-                                        ),
-                                        items: [
-                                          ...branches.map((b) {
-                                            return DropdownMenuItem(
-                                              value: b.id,
+                                      final isBranchEmpty = branches.isEmpty;
+                                      return Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          if (isBranchEmpty)
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                  bottom: 6),
                                               child: Text(
-                                                b.isDiscontinued
-                                                    ? '${b.name} (Discontinued)'
-                                                    : b.name,
-                                                overflow: TextOverflow.ellipsis,
+                                                'No branches found for this course. Use the custom option below.',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: AppColors.warning
+                                                      .withAlpha(220),
+                                                  fontStyle: FontStyle.italic,
+                                                ),
                                               ),
-                                            );
-                                          }),
-                                          const DropdownMenuItem(
-                                            value: '__CUSTOM__',
-                                            child: Text(
-                                              'My branch is not listed / discontinued: write it here',
-                                              style: TextStyle(
-                                                fontStyle: FontStyle.italic,
-                                                color: AppColors.heritageGold,
+                                            ),
+                                          DropdownButtonFormField<String>(
+                                            initialValue: _isCustomBranch
+                                                ? '__CUSTOM__'
+                                                : _selectedBranch?.id,
+                                            decoration: const InputDecoration(
+                                              labelText:
+                                                  'Branch / Specialisation *',
+                                              hintText:
+                                                  'Select branch or write custom below',
+                                            ),
+                                            items: [
+                                              ...branches.map((b) {
+                                                return DropdownMenuItem(
+                                                  value: b.id,
+                                                  child: Text(
+                                                    b.isDiscontinued
+                                                        ? '${b.name} (Discontinued)'
+                                                        : b.name,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                );
+                                              }),
+                                              const DropdownMenuItem(
+                                                value: '__CUSTOM__',
+                                                child: Text(
+                                                  'My branch is not listed / discontinued: write it here',
+                                                  style: TextStyle(
+                                                    fontStyle: FontStyle.italic,
+                                                    color: AppColors.heritageGold,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
                                               ),
+                                            ],
+                                            onChanged: (val) {
+                                              setState(() {
+                                                if (val == '__CUSTOM__') {
+                                                  _isCustomBranch = true;
+                                                  _selectedBranch = null;
+                                                } else {
+                                                  _isCustomBranch = false;
+                                                  _selectedBranch = branches
+                                                      .where((b) => b.id == val)
+                                                      .firstOrNull;
+                                                }
+                                              });
+                                            },
+                                            validator: (v) =>
+                                                (v == null || v.isEmpty)
+                                                    ? 'Please select your branch'
+                                                    : null,
+                                          ),
+                                        ],
+                                      );
+                                    },
+                                    loading: () => Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 16,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius:
+                                            BorderRadius.circular(12),
+                                        border:
+                                            Border.all(color: AppColors.line),
+                                      ),
+                                      child: const Row(
+                                        children: [
+                                          SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: AppColors.heritageGold,
+                                            ),
+                                          ),
+                                          SizedBox(width: 12),
+                                          Text(
+                                            'Loading branches...',
+                                            style: TextStyle(
+                                              color: AppColors.muted,
+                                              fontSize: 13,
                                             ),
                                           ),
                                         ],
-                                        onChanged: (val) {
-                                          setState(() {
-                                            if (val == '__CUSTOM__') {
-                                              _isCustomBranch = true;
-                                              _selectedBranch = null;
-                                            } else {
-                                              _isCustomBranch = false;
-                                              _selectedBranch = branches
-                                                  .firstWhere((b) => b.id == val);
-                                            }
-                                          });
-                                        },
-                                        validator: (v) => (v == null || v.isEmpty)
-                                            ? 'Please select your branch'
-                                            : null,
-                                      );
-                                    },
-                                    loading: () =>
-                                        const LinearProgressIndicator(),
-                                    error: (err, stack) => const SizedBox.shrink(),
+                                      ),
+                                    ),
+                                    error: (err, stack) => Container(
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.tint(
+                                            AppColors.error, 0.08),
+                                        borderRadius:
+                                            BorderRadius.circular(12),
+                                        border: Border.all(
+                                            color: AppColors.error
+                                                .withAlpha(80)),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              const Icon(
+                                                Icons.error_outline,
+                                                size: 18,
+                                                color: AppColors.error,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              const Expanded(
+                                                child: Text(
+                                                  'Unable to load branches',
+                                                  style: TextStyle(
+                                                    color: AppColors.error,
+                                                    fontWeight: FontWeight.w600,
+                                                    fontSize: 13,
+                                                  ),
+                                                ),
+                                              ),
+                                              TextButton.icon(
+                                                onPressed: () => ref.refresh(
+                                                  branchesProvider(
+                                                    _selectedCourse!.id,
+                                                  ),
+                                                ),
+                                                icon: const Icon(
+                                                  Icons.refresh,
+                                                  size: 16,
+                                                ),
+                                                label: const Text('Retry'),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 6),
+                                          DropdownButtonFormField<String>(
+                                            initialValue: _isCustomBranch
+                                                ? '__CUSTOM__'
+                                                : null,
+                                            decoration: const InputDecoration(
+                                              labelText: 'Branch fallback',
+                                            ),
+                                            items: const [
+                                              DropdownMenuItem(
+                                                value: '__CUSTOM__',
+                                                child: Text(
+                                                  'My branch is not listed / discontinued: write it here',
+                                                  style: TextStyle(
+                                                    fontStyle: FontStyle.italic,
+                                                    color:
+                                                        AppColors.heritageGold,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                            onChanged: (val) {
+                                              setState(() {
+                                                _isCustomBranch = true;
+                                                _selectedBranch = null;
+                                              });
+                                            },
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ) ??
                                   const SizedBox.shrink(),
                               const SizedBox(height: 14),
@@ -1374,25 +1669,28 @@ class _RegistrationWizardViewState
                                   color: AppColors.heritageGold.withAlpha(80),
                                 ),
                               ),
-                              child: SwitchListTile.adaptive(
-                                contentPadding: EdgeInsets.zero,
-                                title: const Text(
-                                  'I am retired',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 14,
-                                    color: AppColors.deepNavy,
+                              child: Material(
+                                color: Colors.transparent,
+                                child: SwitchListTile.adaptive(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: const Text(
+                                    'I am retired',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 14,
+                                      color: AppColors.deepNavy,
+                                    ),
                                   ),
-                                ),
-                                subtitle: const Text(
-                                  'Provides recognition chip & relabels past employment',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.muted,
+                                  subtitle: const Text(
+                                    'Provides recognition chip & relabels past employment',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.muted,
+                                    ),
                                   ),
+                                  value: _isRetired,
+                                  onChanged: (v) => setState(() => _isRetired = v),
                                 ),
-                                value: _isRetired,
-                                onChanged: (v) => setState(() => _isRetired = v),
                               ),
                             ),
                             const SizedBox(height: 14),

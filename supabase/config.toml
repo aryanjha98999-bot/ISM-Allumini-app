@@ -1,0 +1,4 @@
+project_id = "rfwddsrzanudnjmjmylj"
+
+[functions.alumni-register]
+verify_jwt = false
