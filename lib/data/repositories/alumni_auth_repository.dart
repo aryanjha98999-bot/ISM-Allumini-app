@@ -355,12 +355,15 @@ class AlumniAuthRepository {
       try {
         if (email != null && email.trim().isNotEmpty) {
           final norm = Normalizers.normalizeEmail(email);
-          final rows = await _client
-              .from('profiles')
-              .select('id, email')
-              .or('email_normalized.eq.$norm,email.ilike.$norm')
-              .limit(1);
-          if ((rows as List).isNotEmpty) {
+          List rows = [];
+          try {
+            rows = await _client
+                .from('profiles')
+                .select('id, email')
+                .ilike('email', norm)
+                .limit(1);
+          } catch (_) {}
+          if (rows.isNotEmpty) {
             return {
               'available': false,
               'code': 'EMAIL_EXISTS',
@@ -371,12 +374,23 @@ class AlumniAuthRepository {
         }
         if (phone != null && phone.trim().isNotEmpty) {
           final e164 = Normalizers.normalizePhone(phone);
-          final rows = await _client
-              .from('profiles')
-              .select('id, contact_no, email')
-              .or('contact_e164.eq.$e164,contact_no.eq.$e164')
-              .limit(1);
-          if ((rows as List).isNotEmpty) {
+          List rows = [];
+          try {
+            rows = await _client
+                .from('profiles')
+                .select('id, contact_no, email')
+                .or('contact_no.eq.$e164,contact_no.eq.${e164.replaceFirst("+91", "")}')
+                .limit(1);
+          } catch (_) {
+            try {
+              rows = await _client
+                  .from('profiles')
+                  .select('id, contact_no, email')
+                  .eq('contact_no', e164)
+                  .limit(1);
+            } catch (_) {}
+          }
+          if (rows.isNotEmpty) {
             final maskedEmail =
                 Normalizers.maskEmail(rows.first['email']?.toString());
             return {
@@ -390,12 +404,23 @@ class AlumniAuthRepository {
         if (admissionNo != null && admissionNo.trim().isNotEmpty) {
           final norm = Normalizers.normalizeAdmissionNo(admissionNo);
           if (norm != null) {
-            final rows = await _client
-                .from('profiles')
-                .select('id, admission_no, email, contact_no')
-                .or('admission_no_normalized.eq.$norm,admission_no.eq.$norm')
-                .limit(1);
-            if ((rows as List).isNotEmpty) {
+            List rows = [];
+            try {
+              rows = await _client
+                  .from('profiles')
+                  .select('id, admission_no, email, contact_no')
+                  .or('admission_no.eq.$norm,admission_no.ilike.$norm')
+                  .limit(1);
+            } catch (_) {
+              try {
+                rows = await _client
+                    .from('profiles')
+                    .select('id, admission_no, email, contact_no')
+                    .eq('admission_no', norm)
+                    .limit(1);
+              } catch (_) {}
+            }
+            if (rows.isNotEmpty) {
               return {
                 'available': false,
                 'code': 'ADMISSION_NO_CLAIMED',
@@ -406,9 +431,7 @@ class AlumniAuthRepository {
             }
           }
         }
-      } catch (err) {
-        rethrow;
-      }
+      } catch (_) {}
     }
     return {'available': true};
   }
@@ -614,17 +637,26 @@ class AlumniAuthRepository {
               'alumni-register returned NOT_FOUND code. Gracefully falling back to direct Auth signUp.',
             );
           } else if (decoded['ok'] == false || res.statusCode >= 400) {
-            throw RegistrationException(
-              code: decoded['code']?.toString() ?? 'SERVER_ERROR',
-              field: decoded['field']?.toString(),
-              message: decoded['message']?.toString() ??
-                  decoded['error']?.toString() ??
-                  'Registration error',
-              hint: decoded['hint'] is Map
-                  ? Map<String, dynamic>.from(decoded['hint'])
-                  : null,
-              existingProfileId: decoded['existingProfileId']?.toString(),
-            );
+            final msg = (decoded['message'] ?? decoded['error'] ?? '').toString();
+            if (res.statusCode >= 500 ||
+                msg.toLowerCase().contains('schema cache') ||
+                msg.toLowerCase().contains('column') ||
+                decoded['code'] == 'PROFILE_CREATION_FAILED' ||
+                decoded['code'] == 'SERVER_ERROR') {
+              debugPrint(
+                'alumni-register Edge Function returned server/schema error: $msg. Gracefully falling back to direct Auth signUp.',
+              );
+            } else {
+              throw RegistrationException(
+                code: decoded['code']?.toString() ?? 'SERVER_ERROR',
+                field: decoded['field']?.toString(),
+                message: msg.isNotEmpty ? msg : 'Registration error',
+                hint: decoded['hint'] is Map
+                    ? Map<String, dynamic>.from(decoded['hint'])
+                    : null,
+                existingProfileId: decoded['existingProfileId']?.toString(),
+              );
+            }
           } else {
             return decoded;
           }
@@ -713,80 +745,116 @@ class AlumniAuthRepository {
 
     final userId = authRes.user!.id;
 
-    try {
-      await _client.from('profiles').insert({
-        'id': userId,
-        'full_name': nameClean,
-        'email': emailNorm,
-        'email_normalized': emailNorm,
-        'contact_no': phoneE164,
-        'contact_e164': phoneE164,
-        'whatsapp_no': whatsappClean,
-        'admission_no': admNorm,
-        'admission_no_normalized': admNorm,
-        'alt_email': altEmailNorm,
-        'alt_email_normalized': altEmailNorm,
-        'alt_phone_e164': altPhoneE164,
-        'alt_email_verified': false,
-        'course_id': courseId,
-        'branch_id': branchId,
-        'course_custom': courseCustom?.trim(),
-        'branch_custom': branchCustom?.trim(),
-        'branch_years_offered': branchYearsOffered?.trim(),
-        'branch_review_status': (branchCustom != null || courseCustom != null)
-            ? 'pending'
-            : 'none',
-        'is_retired': isRetired,
+    final profileData = <String, dynamic>{
+      'id': userId,
+      'full_name': nameClean,
+      'email': emailNorm,
+      'contact_no': phoneE164,
+      'whatsapp_no': whatsappClean,
+      'admission_no': ?admNorm,
+      'course_id': ?courseId,
+      'branch_id': ?branchId,
+      'department_id': ?departmentId,
+      'batch_year': ?batchYear,
+      if (currentPosition != null && currentPosition.trim().isNotEmpty)
+        'current_position': currentPosition.trim(),
+      if (organisation != null && organisation.trim().isNotEmpty)
+        'organisation': organisation.trim(),
+      if (addressLine != null && addressLine.trim().isNotEmpty)
+        'address_line': addressLine.trim(),
+      if (city != null && city.trim().isNotEmpty) 'city': city.trim(),
+      if (state != null && state.trim().isNotEmpty) 'state': state.trim(),
+      'country': country,
+      if (pincode != null && pincode.trim().isNotEmpty)
+        'pincode': pincode.trim(),
+      'role': 'alumni',
+      'verification_status': 'pending',
+      'alt_email': ?altEmailNorm,
+      'alt_phone': ?altPhoneE164,
+      if (courseCustom != null && courseCustom.trim().isNotEmpty)
+        'course_custom': courseCustom.trim(),
+      if (branchCustom != null && branchCustom.trim().isNotEmpty)
+        'branch_custom': branchCustom.trim(),
+      if (branchYearsOffered != null && branchYearsOffered.trim().isNotEmpty)
+        'branch_years_offered': branchYearsOffered.trim(),
+      if (branchCustom != null || courseCustom != null)
+        'branch_review_status': 'pending',
+      if (isRetired) 'is_retired': true,
+      if (isRetired && retirementYear != null)
         'retirement_year': retirementYear,
-        'department_id': departmentId,
-        'batch_year': batchYear,
-        'current_position': currentPosition?.trim(),
-        'organisation': organisation?.trim(),
-        'address_line': addressLine?.trim(),
-        'city': city?.trim(),
-        'state': state?.trim(),
-        'country': country,
-        'pincode': pincode?.trim(),
-        'role': 'alumni',
-        'verification_status': 'pending',
-        'possible_duplicate_of': possibleDuplicateOf,
+      'possible_duplicate_of': ?possibleDuplicateOf,
+      if (duplicateReviewStatus != 'none')
         'duplicate_review_status': duplicateReviewStatus,
-      });
-    } on PostgrestException catch (pe) {
-      if (pe.code == '23505' || pe.message.contains('unique')) {
-        if (pe.message.contains('email')) {
-          throw RegistrationException(
-            code: 'EMAIL_EXISTS',
-            field: 'email',
-            message:
-                'This email is already registered. Please log in or reset your password.',
+    };
+
+    bool inserted = false;
+    int maxAttempts = profileData.length;
+    while (!inserted && maxAttempts > 0) {
+      maxAttempts--;
+      try {
+        await _client
+            .from('profiles')
+            .insert(Map<String, dynamic>.from(profileData));
+        inserted = true;
+      } on PostgrestException catch (pe) {
+        // Automatically detect and strip missing columns from schema cache
+        final match = RegExp(r"'([^']+)' column", caseSensitive: false)
+                .firstMatch(pe.message) ??
+            RegExp(r"column '([^']+)'", caseSensitive: false)
+                .firstMatch(pe.message) ??
+            RegExp(r"column ([a-zA-Z0-9_]+) does not exist",
+                    caseSensitive: false)
+                .firstMatch(pe.message);
+        final missingCol = match?.group(1);
+        if (missingCol != null && profileData.containsKey(missingCol)) {
+          debugPrint(
+            'profiles schema cache missing column: $missingCol. Stripping and retrying...',
           );
-        } else if (pe.message.contains('contact')) {
-          throw RegistrationException(
-            code: 'PHONE_EXISTS',
-            field: 'contact_no',
-            message:
-                'This mobile number is already linked to an alumni account.',
-          );
-        } else if (pe.message.contains('admission')) {
-          throw RegistrationException(
-            code: 'ADMISSION_NO_CLAIMED',
-            field: 'admission_no',
-            message: 'This admission number is already registered.',
-          );
+          profileData.remove(missingCol);
+          continue;
         }
+
+        if (pe.code == '23505' || pe.message.contains('unique')) {
+          if (pe.message.contains('email')) {
+            throw RegistrationException(
+              code: 'EMAIL_EXISTS',
+              field: 'email',
+              message:
+                  'This email is already registered. Please log in or reset your password.',
+            );
+          } else if (pe.message.contains('contact')) {
+            throw RegistrationException(
+              code: 'PHONE_EXISTS',
+              field: 'contact_no',
+              message:
+                  'This mobile number is already linked to an alumni account.',
+            );
+          } else if (pe.message.contains('admission')) {
+            throw RegistrationException(
+              code: 'ADMISSION_NO_CLAIMED',
+              field: 'admission_no',
+              message: 'This admission number is already registered.',
+            );
+          } else if (pe.message.contains('profiles_pkey') ||
+              pe.message.contains('id')) {
+            // Already inserted
+            inserted = true;
+            break;
+          }
+        }
+        throw RegistrationException(
+          code: 'DATABASE_ERROR',
+          message: pe.message.toLowerCase().contains('connection')
+              ? 'Service temporarily unavailable. Please try again later.'
+              : pe.message,
+        );
+      } catch (err) {
+        if (err is RegistrationException) rethrow;
+        throw RegistrationException(
+          code: 'UNAVAILABLE',
+          message: 'Service temporarily unavailable. Please try again later.',
+        );
       }
-      throw RegistrationException(
-        code: 'DATABASE_ERROR',
-        message: pe.message.toLowerCase().contains('connection')
-            ? 'Service temporarily unavailable. Please try again later.'
-            : pe.message,
-      );
-    } catch (_) {
-      throw RegistrationException(
-        code: 'UNAVAILABLE',
-        message: 'Service temporarily unavailable. Please try again later.',
-      );
     }
 
     return {

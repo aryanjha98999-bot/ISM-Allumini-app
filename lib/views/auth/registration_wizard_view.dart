@@ -268,12 +268,30 @@ class _RegistrationWizardViewState
     _admissionDebounce = Timer(const Duration(milliseconds: 500), () async {
       if (!mounted || seq != _admissionSeq) return;
 
-      // 1. Lenient client-side format check: 4-20 chars, letters, numbers, '/', '-'
-      if (!Normalizers.isValidAdmissionNoFormat(text)) {
+      // 1. If illegal characters are entered, flag immediately
+      if (!RegExp(r'^[A-Za-z0-9/-]+$').hasMatch(text)) {
         setState(() {
           _admissionStatus = AdmissionStatus.invalid;
-          _admissionError =
-              'Allowed: 4-20 characters (letters, numbers, "/", "-")';
+          _admissionError = 'Only letters, numbers, "/", and "-" are allowed';
+        });
+        return;
+      }
+
+      // 2. While user has typed fewer than 4 characters, they are still typing!
+      // Do not show length error banner prematurely.
+      if (text.length < 4) {
+        setState(() {
+          _admissionStatus = AdmissionStatus.typing;
+          _admissionError = null;
+        });
+        return;
+      }
+
+      // 3. Max length check
+      if (text.length > 20) {
+        setState(() {
+          _admissionStatus = AdmissionStatus.invalid;
+          _admissionError = 'Maximum 20 characters allowed';
         });
         return;
       }
@@ -583,6 +601,18 @@ class _RegistrationWizardViewState
         pincode: _pincodeController.text.trim(),
       );
 
+      // Auto-sign in if session is not yet active
+      try {
+        if (ref.read(authRepoProvider).currentUser == null) {
+          await repo.signInWithPassword(
+            _emailController.text.trim(),
+            _passwordController.text,
+          );
+        }
+      } catch (loginErr) {
+        debugPrint('Auto login post registration note: $loginErr');
+      }
+
       final status = res['verificationStatus'] ?? res['status'] ?? 'pending';
       final flagged = res['flagged'] == true;
 
@@ -674,10 +704,10 @@ class _RegistrationWizardViewState
               ),
               child: Text(
                 flagged
-                    ? 'Status: Verification in progress (under cell review).'
-                    : (status == 'verified'
-                        ? 'Status: Verified automatically against institute records.'
-                        : 'Status: Pending Verification by the Alumni Cell.'),
+                  ? 'Status: Verification in progress (under cell review).'
+                  : (status == 'verified'
+                      ? 'Status: Verified automatically against institute records.'
+                      : 'Status: Pending Verification by the Alumni Cell.'),
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
                   color: status == 'verified'
@@ -688,19 +718,26 @@ class _RegistrationWizardViewState
             ),
             const SizedBox(height: 12),
             const Text(
-              'You can now sign in with your email or registered mobile and password to access the portal.',
+              'Your profile is registered! Tap below to open your Centenary alumni dashboard.',
               style: TextStyle(fontSize: 13, color: AppColors.muted),
             ),
           ],
         ),
         actions: [
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.deepNavy),
+          TextButton(
             onPressed: () {
               Navigator.pop(ctx);
               context.go('/login');
             },
-            child: const Text('Proceed to Login'),
+            child: const Text('Go to Login'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.deepNavy),
+            onPressed: () {
+              Navigator.pop(ctx);
+              context.go('/home');
+            },
+            child: const Text('Go to Dashboard'),
           ),
         ],
       ),
