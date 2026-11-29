@@ -986,7 +986,7 @@ class _RegistrationWizardViewState
                                 decoration: const InputDecoration(
                                   labelText: 'Passout / Batch Year *',
                                 ),
-                                items: List.generate(101, (i) {
+                                items: List.generate(97, (i) {
                                   final year = 2026 - i;
                                   return DropdownMenuItem(
                                     value: year,
