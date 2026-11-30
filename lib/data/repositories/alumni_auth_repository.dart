@@ -114,9 +114,15 @@ class AlumniAuthRepository {
   }
 
   Future<void> resetPassword(String email) async {
+    // Web: Use AppConfig.webBaseUrl or production web URL, never localhost
+    // Mobile: Use iitism-alumni://reset-password
+    final redirectUrl = kIsWeb
+        ? '${AppConfig.webBaseUrl.isNotEmpty ? AppConfig.webBaseUrl : "https://iitism-alumni.supabase.co"}/reset-password'
+        : 'iitism-alumni://reset-password';
+
     await _client.auth.resetPasswordForEmail(
       email.trim(),
-      redirectTo: 'iitism-alumni://auth/reset-password',
+      redirectTo: redirectUrl,
     );
   }
 

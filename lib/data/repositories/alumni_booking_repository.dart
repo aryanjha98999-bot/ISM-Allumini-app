@@ -364,15 +364,23 @@ class AlumniBookingRepository {
     return list;
   }
 
-  Future<void> cancelBooking(String bookingId, String reference) async {
+  Future<void> cancelBooking(String bookingId, [String? reference, String? reason]) async {
     try {
-      await _client
-          .from('booking_requests')
-          .update({'status': 'cancelled'})
-          .eq('id', bookingId);
-    } catch (_) {}
+      await _client.rpc('transition_booking', params: {
+        'p_booking_id': bookingId,
+        'p_target_status': 'cancelled_by_user',
+        'p_comment': reason ?? 'Cancelled by alumnus',
+      });
+    } catch (_) {
+      // Fallback direct update
+      await _client.from('booking_requests').update({
+        'status': 'cancelled_by_user',
+        'rejection_reason': reason ?? 'Cancelled by alumnus',
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('id', bookingId);
+    }
 
-    await _updateLocalBookingStatus(bookingId, reference, 'cancelled');
+    await _updateLocalBookingStatus(bookingId, reference ?? '', 'cancelled_by_user');
 
     final uid = _client.auth.currentUser?.id;
     if (uid != null) {
@@ -380,9 +388,9 @@ class AlumniBookingRepository {
         await _client.from('user_activity_log').insert({
           'user_id': uid,
           'action_type': 'booking_cancelled',
-          'title': 'Booking Cancelled ($reference)',
-          'description': 'Requisition $reference was cancelled by the alumnus.',
-          'reference_id': reference,
+          'title': 'Booking Cancelled (${reference ?? bookingId})',
+          'description': 'Requisition ${reference ?? bookingId} was cancelled by the alumnus.',
+          'reference_id': reference ?? bookingId,
         });
       } catch (_) {}
     }
@@ -430,6 +438,7 @@ class AlumniBookingRepository {
       return [];
     }
   }
+
 
   Future<void> _updateLocalBookingStatus(
     String id,

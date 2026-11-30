@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/providers.dart';
 import 'core/router/app_router.dart';
@@ -17,7 +18,21 @@ class _IsmAlumniAppState extends ConsumerState<IsmAlumniApp> with WidgetsBinding
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _listenAuthEvents();
     _checkExpiry();
+  }
+
+  void _listenAuthEvents() {
+    try {
+      final client = ref.read(supabaseClientProvider);
+      client.auth.onAuthStateChange.listen((data) {
+        final event = data.event;
+        if (event == AuthChangeEvent.passwordRecovery) {
+          final router = ref.read(routerProvider);
+          router.go('/reset-password');
+        }
+      });
+    } catch (_) {}
   }
 
   @override

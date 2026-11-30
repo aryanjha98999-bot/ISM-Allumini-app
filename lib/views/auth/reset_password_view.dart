@@ -128,14 +128,32 @@ class _ResetPasswordViewState extends ConsumerState<ResetPasswordView> {
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(color: const Color(0xFFFECACA)),
                               ),
-                              child: Row(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Icon(Icons.error_outline, color: Color(0xFFDC2626), size: 20),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      _error!,
-                                      style: const TextStyle(color: Color(0xFFB91C1C), fontSize: 12),
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.error_outline, color: Color(0xFFDC2626), size: 20),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          _error!,
+                                          style: const TextStyle(color: Color(0xFFB91C1C), fontSize: 12),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextButton.icon(
+                                    onPressed: () => context.go('/forgot-password'),
+                                    icon: const Icon(Icons.refresh, size: 16, color: Color(0xFFDC2626)),
+                                    label: const Text(
+                                      'Request a new link',
+                                      style: TextStyle(
+                                        color: Color(0xFFDC2626),
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 12,
+                                      ),
                                     ),
                                   ),
                                 ],
