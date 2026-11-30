@@ -5,6 +5,8 @@ import '../../data/models/notice.dart';
 import '../../views/splash/splash_view.dart';
 import '../../views/onboarding/onboarding_view.dart';
 import '../../views/auth/login_view.dart';
+import '../../views/auth/forgot_password_view.dart';
+import '../../views/auth/reset_password_view.dart';
 import '../../views/auth/registration_wizard_view.dart';
 import '../../views/shell/alumni_shell.dart';
 import '../../views/home/home_dashboard_view.dart';
@@ -29,6 +31,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const OnboardingView(),
       ),
       GoRoute(path: '/login', builder: (context, state) => const LoginView()),
+      GoRoute(
+        path: '/forgot-password',
+        builder: (context, state) => const ForgotPasswordView(),
+      ),
+      GoRoute(
+        path: '/reset-password',
+        builder: (context, state) => const ResetPasswordView(),
+      ),
       GoRoute(
         path: '/register',
         builder: (context, state) => const RegistrationWizardView(),

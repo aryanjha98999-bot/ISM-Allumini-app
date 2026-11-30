@@ -67,12 +67,55 @@ class BookingRequest {
       ? 'Senior Academic Hostel (SAH)'
       : 'Executive Development Centre (EDC)';
 
-  bool get isConfirmed => status == 'confirmed' || status == 'approved';
-  bool get isPending => status == 'submitted' || status == 'pending_edc' || status == 'pending';
-  bool get isPendingDean => status == 'pending_dean';
-  bool get isDeanApproved => status == 'dean_approved';
-  bool get isRejected => status.contains('rejected');
-  bool get isCancelled => status.contains('cancelled');
+  String get statusDisplay {
+    final u = status.toUpperCase();
+    if (u == 'AWAITING_APPROVAL_EDC' || u == 'PENDING_EDC' || u == 'SUBMITTED' || u == 'PENDING') {
+      return 'Awaiting approval';
+    }
+    if (u == 'PENDING_DEAN' || u == 'AWAITING_APPROVAL') {
+      return 'With Dean for approval';
+    }
+    if (u == 'APPROVED_BY_DEAN' || u == 'DEAN_APPROVED') {
+      return 'Dean approved (Final verification)';
+    }
+    if (u == 'APPROVED' || u == 'CONFIRMED') {
+      return 'Approved';
+    }
+    if (u == 'REJECTED_BY_EDC') {
+      return 'Rejected by EDC';
+    }
+    if (u == 'REJECTED_BY_DEAN') {
+      return 'Rejected by Dean';
+    }
+    if (u == 'CANCELLED_BY_EDC') {
+      return 'Cancelled by EDC';
+    }
+    if (u == 'CANCELLED_BY_DEAN') {
+      return 'Cancelled by Dean';
+    }
+    if (u.contains('CANCELLED')) {
+      return 'Cancelled';
+    }
+    if (u.contains('REJECTED')) {
+      return 'Rejected';
+    }
+    return status;
+  }
+
+  bool get isConfirmed {
+    final u = status.toUpperCase();
+    return u == 'APPROVED' || u == 'CONFIRMED' || u == 'CHECKED_IN' || u == 'CHECKED_OUT';
+  }
+
+  bool get isPending {
+    final u = status.toUpperCase();
+    return u == 'AWAITING_APPROVAL_EDC' || u == 'PENDING_EDC' || u == 'SUBMITTED' || u == 'PENDING';
+  }
+
+  bool get isPendingDean => status.toUpperCase() == 'PENDING_DEAN';
+  bool get isDeanApproved => status.toUpperCase() == 'APPROVED_BY_DEAN' || status.toUpperCase() == 'DEAN_APPROVED';
+  bool get isRejected => status.toUpperCase().contains('REJECTED');
+  bool get isCancelled => status.toUpperCase().contains('CANCELLED');
 
   int get stageIndex {
     if (status == 'submitted') return 1;

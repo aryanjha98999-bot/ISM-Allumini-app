@@ -75,14 +75,6 @@ class BrandMark extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: Colors.white,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: onDark
-              ? const [Color(0xFFFFFFFF), Color(0xFFF7F5EE)]
-              : const [Color(0xFFFFFFFF), Color(0xFFFAF7F0)],
-        ),
         border: Border.all(
           color: AppColors.heritageGold,
           width: size > 64 ? 2.5 : 1.5,
@@ -100,11 +92,10 @@ class BrandMark extends StatelessWidget {
             ),
         ],
       ),
-      padding: EdgeInsets.all(size * 0.08),
       clipBehavior: Clip.antiAlias,
       child: Image.asset(
         'assets/branding/logo.png',
-        fit: BoxFit.contain,
+        fit: BoxFit.cover,
         errorBuilder: (ctx, err, stack) => Center(
           child: Text(
             'ISM',

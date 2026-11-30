@@ -113,7 +113,32 @@ class _DonateViewState extends ConsumerState<DonateView> {
       if (!confirmed) return;
     }
 
-    _proceedToGateway(amount);
+    _proceedToPayment(amount);
+  }
+
+  /// Wrapped payment gateway code path for straightforward re-enabling in the future.
+  void _proceedToPayment(int amount) {
+    // Requirements: Show toast/snackbar saying "Payment functionality will be added soon",
+    // do NOT navigate anywhere, do NOT call any payment gateway or create any payment record.
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        backgroundColor: AppColors.deepNavy,
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: 3),
+        content: Row(
+          children: [
+            Icon(Icons.info_outline, color: AppColors.heritageGold, size: 20),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Payment functionality will be added soon',
+                style: TextStyle(fontWeight: FontWeight.w600, color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<bool> _showPledgeConfirmationSheet(int amount) async {
@@ -263,6 +288,8 @@ class _DonateViewState extends ConsumerState<DonateView> {
     return res ?? false;
   }
 
+  /// Preserved gateway implementation for when payment processing is re-enabled.
+  // ignore: unused_element
   Future<void> _proceedToGateway(int amount) async {
     setState(() => _loading = true);
 

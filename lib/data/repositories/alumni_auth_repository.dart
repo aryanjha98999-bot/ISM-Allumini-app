@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/config/app_config.dart';
@@ -66,9 +67,50 @@ class AlumniAuthRepository {
         email: loginEmail,
         password: password,
       );
+      // Record login timestamp for 5-day expiration enforcement
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(
+        'iitism_session_login_timestamp_ms',
+        DateTime.now().millisecondsSinceEpoch,
+      );
     } catch (_) {
       throw Exception('Invalid credentials');
     }
+  }
+
+  /// Checks if current login session is older than 5 days.
+  /// If expired, signs out and returns true.
+  Future<bool> checkAndEnforceSessionExpiry() async {
+    final session = _client.auth.currentSession;
+    if (session == null) return false;
+
+    final prefs = await SharedPreferences.getInstance();
+    final loginMs = prefs.getInt('iitism_session_login_timestamp_ms');
+
+    // If login timestamp was missing (e.g. legacy session), set to session created_at or now
+    if (loginMs == null) {
+      await prefs.setInt(
+        'iitism_session_login_timestamp_ms',
+        DateTime.now().millisecondsSinceEpoch,
+      );
+      return false;
+    }
+
+    final loginDate = DateTime.fromMillisecondsSinceEpoch(loginMs);
+    final now = DateTime.now();
+    const maxAge = Duration(days: 5);
+
+    if (now.difference(loginDate) > maxAge) {
+      await signOut();
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> signOut() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('iitism_session_login_timestamp_ms');
+    await _client.auth.signOut();
   }
 
   Future<void> resetPassword(String email) async {
@@ -76,10 +118,6 @@ class AlumniAuthRepository {
       email.trim(),
       redirectTo: 'iitism-alumni://auth/reset-password',
     );
-  }
-
-  Future<void> signOut() async {
-    await _client.auth.signOut();
   }
 
   Future<AlumniProfile?> fetchProfile() async {

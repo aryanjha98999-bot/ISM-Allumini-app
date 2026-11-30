@@ -165,32 +165,7 @@ class _LoginViewState extends ConsumerState<LoginView> {
                               Align(
                                 alignment: Alignment.centerRight,
                                 child: TextButton(
-                                  onPressed: () async {
-                                    final id = _identifierController.text.trim();
-                                    final messenger = ScaffoldMessenger.of(
-                                      context,
-                                    );
-                                    if (id.isEmpty || !id.contains('@')) {
-                                      messenger.showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                            'Please enter your registered email address above first.',
-                                          ),
-                                        ),
-                                      );
-                                      return;
-                                    }
-                                    await ref
-                                        .read(authRepoProvider)
-                                        .resetPassword(id);
-                                    messenger.showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Password reset link sent to your email!',
-                                        ),
-                                      ),
-                                    );
-                                  },
+                                  onPressed: () => context.push('/forgot-password'),
                                   child: const Text(
                                     'Forgot password?',
                                     style: TextStyle(

@@ -1,14 +1,56 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/providers.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 
-class IsmAlumniApp extends ConsumerWidget {
+class IsmAlumniApp extends ConsumerStatefulWidget {
   const IsmAlumniApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<IsmAlumniApp> createState() => _IsmAlumniAppState();
+}
+
+class _IsmAlumniAppState extends ConsumerState<IsmAlumniApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _checkExpiry();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkExpiry();
+    }
+  }
+
+  Future<void> _checkExpiry() async {
+    try {
+      final repo = ref.read(authRepoProvider);
+      final expired = await repo.checkAndEnforceSessionExpiry();
+      if (expired && mounted) {
+        final router = ref.read(routerProvider);
+        router.go('/login');
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Session expired, please log in again'),
+          ),
+        );
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
 
     return MaterialApp.router(
