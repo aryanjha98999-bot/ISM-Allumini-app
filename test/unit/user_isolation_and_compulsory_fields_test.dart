@@ -100,15 +100,16 @@ void main() {
       await tester.tap(find.text('Continue to Step 2'));
       await tester.pumpAndSettle();
 
-      // Confirm Step 2 is visible
+      // Confirm Step 2 is visible and Batch Year is NOT pre-selected
       expect(find.text('Step 2: Heritage & Career'), findsOneWidget);
+      expect(find.text('Select your batch'), findsOneWidget);
 
       // Verify Alternate Email & Alternate Phone are clearly Optional and have no verification prompt
       expect(find.text('Alternate Email ID (Optional)'), findsOneWidget);
       expect(find.text('Alternate Phone Number (Optional)'), findsOneWidget);
       expect(find.textContaining('verify'), findsNothing);
 
-      // Submit empty Step 2 -> all remaining fields compulsory
+      // Submit empty Step 2 -> all remaining fields compulsory including batch year
       await tester.ensureVisible(find.text('Submit Registration'));
       await tester.tap(find.text('Submit Registration'));
       await tester.pumpAndSettle();
@@ -117,6 +118,7 @@ void main() {
       expect(find.text('Password must be at least 6 characters'), findsOneWidget);
       expect(find.text('Please confirm your password'), findsOneWidget);
       expect(find.text('Please select your course / programme'), findsOneWidget);
+      expect(find.text('Please select your batch year'), findsOneWidget);
       expect(find.text('Current designation is required'), findsOneWidget);
       expect(find.text('Company / organisation is required'), findsOneWidget);
       expect(find.text('Residential address is required'), findsOneWidget);

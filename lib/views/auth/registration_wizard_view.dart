@@ -58,7 +58,7 @@ class _RegistrationWizardViewState
   final _customBranchController = TextEditingController();
   final _customYearsOfferedController = TextEditingController();
 
-  late int _selectedBatchYear;
+  int? _selectedBatchYear;
   bool _isRetired = false;
   int? _selectedRetirementYear;
 
@@ -93,7 +93,6 @@ class _RegistrationWizardViewState
   @override
   void initState() {
     super.initState();
-    _selectedBatchYear = DateTime.now().year;
     _contactController.addListener(_onContactChanged);
     _admissionNoController.addListener(_onAdmissionChanged);
     _emailController.addListener(_onEmailChanged);
@@ -452,6 +451,15 @@ class _RegistrationWizardViewState
 
   Future<void> _submitRegistration() async {
     if (!_step2Key.currentState!.validate()) return;
+    final batchYear = _selectedBatchYear;
+    if (batchYear == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please select your batch year to proceed.'),
+        ),
+      );
+      return;
+    }
     if (!_consentChecked) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -495,7 +503,7 @@ class _RegistrationWizardViewState
             : null,
         isRetired: _isRetired,
         retirementYear: _isRetired ? _selectedRetirementYear : null,
-        batchYear: _selectedBatchYear,
+        batchYear: batchYear,
         currentPosition: _designationController.text.trim(),
         organisation: _organisationController.text.trim(),
         addressLine: _addressController.text.trim(),
@@ -1459,6 +1467,10 @@ class _RegistrationWizardViewState
                                                 _selectedBranch = null;
                                               });
                                             },
+                                            validator: (v) =>
+                                                (v == null || v.isEmpty)
+                                                    ? 'Please select branch option'
+                                                    : null,
                                           ),
                                         ],
                                       ),
@@ -1530,6 +1542,8 @@ class _RegistrationWizardViewState
                             // Passout / Batch Year (Item 4)
                             DropdownButtonFormField<int>(
                               initialValue: _selectedBatchYear,
+                              isExpanded: true,
+                              hint: const Text('Select your batch'),
                               decoration: const InputDecoration(
                                 labelText: 'Passout / Batch Year *',
                                 helperText: 'First graduating batch: 1930',
@@ -1545,10 +1559,13 @@ class _RegistrationWizardViewState
                                 },
                               ),
                               onChanged: (v) => setState(
-                                () => _selectedBatchYear = v ?? currentYear,
+                                () => _selectedBatchYear = v,
                               ),
                               validator: (v) {
-                                if (v == null || v < 1930 || v > currentYear) {
+                                if (v == null) {
+                                  return 'Please select your batch year';
+                                }
+                                if (v < 1930 || v > currentYear) {
                                   return 'Please select a year between 1930 and $currentYear';
                                 }
                                 return null;
