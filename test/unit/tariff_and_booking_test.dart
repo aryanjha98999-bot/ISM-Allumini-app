@@ -6,7 +6,7 @@ import 'package:ism_alumni_app/data/repositories/alumni_booking_repository.dart'
 
 void main() {
   group('Alumni Tariff Calculation & Policy Tests', () {
-    test('Category D tariff calculation includes 12% GST below 7500', () {
+    test('Category C Alumni tariff calculation includes 12% GST below 7500', () {
       final arrival = DateTime.now().add(const Duration(days: 2));
       final departure = arrival.add(const Duration(days: 2)); // 2 days
 
@@ -14,15 +14,15 @@ void main() {
         arrivalAt: arrival,
         departureAt: departure,
         numRooms: 1,
-        roomType: 'standard', // 1500 per day
+        roomType: 'standard', // 1000 per day for Category C Alumni
       );
 
       expect(estimate.days, 2);
-      expect(estimate.unitRate, 1500);
-      expect(estimate.subtotal, 3000);
+      expect(estimate.unitRate, 1000);
+      expect(estimate.subtotal, 2000);
       expect(estimate.gstPercent, 12);
-      expect(estimate.gst, 360); // 12% of 3000
-      expect(estimate.total, 3360);
+      expect(estimate.gst, 240); // 12% of 2000
+      expect(estimate.total, 2240);
       expect(estimate.note, isNull); // <= 3 days
     });
 
@@ -34,13 +34,13 @@ void main() {
         arrivalAt: arrival,
         departureAt: departure,
         numRooms: 2,
-        roomType: 'standard', // 1500 per day
+        roomType: 'standard', // 1000 per day
       );
 
       expect(estimate.days, 4);
-      expect(estimate.subtotal, 12000); // 1500 * 2 rooms * 4 days
-      expect(estimate.gst, 1440); // 12% of 12000
-      expect(estimate.total, 13440);
+      expect(estimate.subtotal, 8000); // 1000 * 2 rooms * 4 days
+      expect(estimate.gst, 960); // 12% of 8000
+      expect(estimate.total, 8960);
       expect(
         estimate.note,
         contains('Stays exceeding 3 days require approval'),

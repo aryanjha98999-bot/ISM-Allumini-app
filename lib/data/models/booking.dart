@@ -76,7 +76,7 @@ class BookingRequest {
       return 'With Dean for approval';
     }
     if (u == 'APPROVED_BY_DEAN' || u == 'DEAN_APPROVED') {
-      return 'Dean approved (Final verification)';
+      return 'Dean Approved';
     }
     if (u == 'APPROVED' || u == 'CONFIRMED') {
       return 'Approved';

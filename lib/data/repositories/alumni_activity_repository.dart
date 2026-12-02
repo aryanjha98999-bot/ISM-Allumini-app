@@ -16,36 +16,109 @@ class AlumniActivityRepository {
 
   static const String _localActivityKey = 'iitism_local_activities';
   static const String _localDonationsKey = 'iitism_local_donations';
+  static const String defaultDonationUrl = 'https://www.iitism.ac.in/alumni-fund';
+
+  Future<String> fetchDonationUrl() async {
+    try {
+      final row = await _client
+          .from('app_settings')
+          .select('value')
+          .eq('key', 'donation_gateway_url')
+          .maybeSingle();
+      final val = row?['value']?.toString().replaceAll('"', '').trim();
+      if (val != null && val.startsWith('http')) {
+        return val;
+      }
+    } catch (_) {}
+    return defaultDonationUrl;
+  }
+
+  Future<void> logDonationIntent({
+    required String category,
+    String? customCause,
+    required num amount,
+  }) async {
+    final user = _client.auth.currentUser;
+    if (user == null) return;
+    final effectiveCause =
+        (customCause != null && customCause.trim().isNotEmpty)
+            ? customCause.trim()
+            : category;
+    final now = DateTime.now();
+    final refId = 'DON-${now.millisecondsSinceEpoch % 1000000}';
+
+    try {
+      await _client.from('donation_intents').insert({
+        'user_id': user.id,
+        'category': effectiveCause,
+        'amount': amount,
+        'currency': 'INR',
+        'status': 'redirected',
+      });
+    } catch (_) {}
+
+    await _saveLocalDonation(
+      DonationIntent(
+        id: refId,
+        category: effectiveCause,
+        amount: amount,
+        status: 'redirected',
+        createdAt: now,
+      ),
+    );
+
+    final activity = ActivityItem(
+      id: 'donation_${now.millisecondsSinceEpoch}',
+      actionType: 'donation_initiated',
+      title: 'Contribution Pledged (₹$amount)',
+      description: 'Endowment cause: $effectiveCause',
+      referenceId: refId,
+      createdAt: now,
+    );
+
+    try {
+      await _client.from('user_activity_log').insert({
+        'user_id': user.id,
+        'action_type': activity.actionType,
+        'title': activity.title,
+        'description': activity.description,
+        'reference_id': activity.referenceId,
+      });
+    } catch (_) {}
+
+    await _saveLocalActivity(activity);
+  }
 
   /// Fetches unified activity timeline:
-  /// Merges bookings, donations, registration milestones, and remote logs without failing.
+  /// Merges bookings, donations, registration milestones, and remote logs for the logged-in user ONLY.
   Future<List<ActivityItem>> fetchMyActivity() async {
     final list = <ActivityItem>[];
     final user = _client.auth.currentUser;
-    final email = user?.email;
+    if (user == null) return [];
+    final email = user.email;
 
-    // 1. Remote Supabase logs (safe query; will not throw if table does not exist)
-    if (user != null) {
-      try {
-        final data = await _client
-            .from('user_activity_log')
-            .select('*')
-            .eq('user_id', user.id)
-            .order('created_at', ascending: false);
+    // 1. Remote Supabase logs (strictly scoped to user.id)
+    try {
+      final data = await _client
+          .from('user_activity_log')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('created_at', ascending: false);
 
-        for (final m in data) {
-          list.add(ActivityItem.fromMap(m));
-        }
-      } catch (_) {
-        // Table may not exist in database or user may be offline
+      for (final m in data) {
+        final rowUid = m['user_id']?.toString();
+        if (rowUid != null && rowUid != user.id) continue;
+        list.add(ActivityItem.fromMap(m));
       }
+    } catch (_) {
+      // Table may not exist in database or user may be offline
     }
 
-    // 2. Locally stored activities (donations, custom logs)
-    final localItems = await _getLocalActivities();
+    // 2. Locally stored activities (scoped to user.id only)
+    final localItems = await _getLocalActivities(user.id);
     list.addAll(localItems);
 
-    // 3. User Bookings (converted into chronological activity events)
+    // 3. User Bookings (strictly for this user)
     if (email != null && email.isNotEmpty && bookingRepo != null) {
       try {
         final bookings = await bookingRepo!.fetchMyBookings(email);
@@ -53,7 +126,8 @@ class AlumniActivityRepository {
           final isCancelled = b.status.toLowerCase() == 'cancelled';
           final isConfirmed =
               b.status.toLowerCase() == 'approved' ||
-              b.status.toLowerCase() == 'allotted';
+              b.status.toLowerCase() == 'allotted' ||
+              b.status.toUpperCase() == 'CONFIRMED';
 
           final actType = isCancelled
               ? 'booking_cancelled'
@@ -93,40 +167,39 @@ class AlumniActivityRepository {
     }
 
     // 4. Registration & Membership Milestone
-    if (user != null) {
-      try {
-        final profile = await authRepo?.fetchProfile();
-        final meta = user.userMetadata ?? {};
-        final dept =
-            profile?.departmentName ??
-            meta['department_id'] as String? ??
-            'IIT (ISM) Dhanbad';
-        final batch =
-            profile?.batchYear ??
-            (meta['batch_year'] is int
-                ? meta['batch_year'] as int
-                : int.tryParse(meta['batch_year']?.toString() ?? '') ?? 2020);
-        final isVerified =
-            profile?.isVerified ?? (meta['verification_status'] == 'verified');
-        final admNo = profile?.admissionNo ?? meta['admission_no'] as String?;
-        final regDate =
-            DateTime.tryParse(user.createdAt) ?? DateTime(2026, 1, 1);
+    try {
+      final profile = await authRepo?.fetchProfile();
+      final meta = user.userMetadata ?? {};
+      final dept =
+          profile?.departmentName ??
+          profile?.branchName ??
+          meta['department_id'] as String? ??
+          'IIT (ISM) Dhanbad';
+      final batch =
+          profile?.batchYear ??
+          (meta['batch_year'] is int
+              ? meta['batch_year'] as int
+              : int.tryParse(meta['batch_year']?.toString() ?? '') ?? 2020);
+      final isVerified =
+          profile?.isVerified ?? (meta['verification_status'] == 'verified');
+      final admNo = profile?.admissionNo ?? meta['admission_no'] as String?;
+      final regDate =
+          DateTime.tryParse(user.createdAt) ?? DateTime(2026, 1, 1);
 
-        list.add(
-          ActivityItem(
-            id: 'registration_${user.id}',
-            actionType: 'registration',
-            title: isVerified
-                ? 'Alumnus Membership Verified'
-                : 'Alumnus Registration Submitted',
-            description:
-                'Enrolled in IIT (ISM) Alumni Network • $dept, Class of $batch',
-            referenceId: admNo ?? 'ALM-1926',
-            createdAt: regDate,
-          ),
-        );
-      } catch (_) {}
-    }
+      list.add(
+        ActivityItem(
+          id: 'registration_${user.id}',
+          actionType: 'registration',
+          title: isVerified
+              ? 'Alumnus Membership Verified'
+              : 'Alumnus Registration Submitted',
+          description:
+              'Enrolled in IIT (ISM) Alumni Network • $dept, Class of $batch',
+          referenceId: admNo ?? 'ALM-1926',
+          createdAt: regDate,
+        ),
+      );
+    } catch (_) {}
 
     // Deduplicate by ID and sort descending (newest first)
     final uniqueMap = <String, ActivityItem>{};
@@ -138,91 +211,13 @@ class AlumniActivityRepository {
     return result;
   }
 
-  /// Records donation intent both locally and remotely (with safe failover).
-  Future<void> logDonationIntent({
-    required String category,
-    required num amount,
-    String? customCause,
-  }) async {
-    final uid = _client.auth.currentUser?.id;
-    final now = DateTime.now();
-    final refCode = 'DON-${now.millisecondsSinceEpoch.toString().substring(7)}';
-
-    final effectiveCause = (category == 'Other (specify your own cause)' &&
-            customCause != null &&
-            customCause.isNotEmpty)
-        ? customCause
-        : category;
-
-    // 1. Save Activity locally
-    final activity = ActivityItem(
-      id: 'activity_don_${now.millisecondsSinceEpoch}',
-      actionType: 'donation_intent',
-      title: 'Contribution Initiated: ₹$amount',
-      description:
-          'Pledged towards $effectiveCause via official IIT (ISM) Alumni Endowment Foundation.',
-      referenceId: refCode,
-      createdAt: now,
-    );
-    await _saveLocalActivity(activity);
-
-    // 2. Save Donation intent locally
-    final donation = DonationIntent(
-      id: 'don_${now.millisecondsSinceEpoch}',
-      category: effectiveCause,
-      amount: amount,
-      status: 'redirected',
-      createdAt: now,
-    );
-    await _saveLocalDonation(donation);
-
-    // 3. Attempt Supabase remote insert if tables exist
-    if (uid != null) {
-      try {
-        await _client.from('donation_intents').insert({
-          'user_id': uid,
-          'category': effectiveCause,
-          'cause_category': category,
-          if (customCause != null && customCause.isNotEmpty)
-            'cause_custom': customCause,
-          'amount': amount,
-          'currency': 'INR',
-          'status': 'redirected',
-        });
-      } catch (_) {}
-
-      try {
-        await _client.from('user_activity_log').insert({
-          'user_id': uid,
-          'action_type': 'donation_intent',
-          'title': 'Contribution Initiated: ₹$amount',
-          'description': 'Directed to official portal for $effectiveCause.',
-          'reference_id': refCode,
-        });
-      } catch (_) {}
-    }
-  }
-
-  Future<String> fetchDonationUrl() async {
-    try {
-      final res = await _client
-          .from('app_settings')
-          .select('value')
-          .eq('key', 'donation_url')
-          .maybeSingle();
-
-      if (res != null && res['value'] != null) {
-        return res['value'].toString().replaceAll('"', '');
-      }
-    } catch (_) {}
-    return 'https://www.iitism.ac.in/donation';
-  }
-
-  // --- Local Storage Helpers ---
-  Future<List<ActivityItem>> _getLocalActivities() async {
+  // --- Local Storage Helpers (Strictly user-scoped) ---
+  Future<List<ActivityItem>> _getLocalActivities([String? userId]) async {
+    final uid = userId ?? _client.auth.currentUser?.id;
+    if (uid == null) return [];
     try {
       final prefs = await SharedPreferences.getInstance();
-      final listJson = prefs.getStringList(_localActivityKey) ?? [];
+      final listJson = prefs.getStringList('${_localActivityKey}_$uid') ?? [];
       return listJson
           .map(
             (s) => ActivityItem.fromMap(jsonDecode(s) as Map<String, dynamic>),
@@ -234,20 +229,26 @@ class AlumniActivityRepository {
   }
 
   Future<void> _saveLocalActivity(ActivityItem item) async {
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) return;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final listJson = prefs.getStringList(_localActivityKey) ?? [];
+      final key = '${_localActivityKey}_$uid';
+      final listJson = prefs.getStringList(key) ?? [];
       listJson.insert(0, jsonEncode(item.toMap()));
-      await prefs.setStringList(_localActivityKey, listJson);
+      await prefs.setStringList(key, listJson);
     } catch (_) {}
   }
 
   Future<void> _saveLocalDonation(DonationIntent donation) async {
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) return;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final listJson = prefs.getStringList(_localDonationsKey) ?? [];
+      final key = '${_localDonationsKey}_$uid';
+      final listJson = prefs.getStringList(key) ?? [];
       listJson.insert(0, jsonEncode(donation.toMap()));
-      await prefs.setStringList(_localDonationsKey, listJson);
+      await prefs.setStringList(key, listJson);
     } catch (_) {}
   }
 }

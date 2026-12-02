@@ -459,7 +459,7 @@ void main() {
           estimate4.note, contains('Stays exceeding 3 days require approval'));
     });
 
-    test('Suite room rate calculation matches EDC Category D tariff (Rs 2500/day + 12% GST)', () {
+    test('Suite room rate calculation matches EDC Category C Alumni tariff (Rs 1500/day + 12% GST)', () {
       final arrival = DateTime(2026, 11, 1);
       final departure = arrival.add(const Duration(days: 2));
 
@@ -470,11 +470,11 @@ void main() {
         roomType: 'suite',
       );
 
-      expect(estimate.unitRate, 2500);
-      expect(estimate.subtotal, 5000);
+      expect(estimate.unitRate, 1500);
+      expect(estimate.subtotal, 3000);
       expect(estimate.gstPercent, 12);
-      expect(estimate.gst, 600);
-      expect(estimate.total, 5600);
+      expect(estimate.gst, 360);
+      expect(estimate.total, 3360);
     });
   });
 

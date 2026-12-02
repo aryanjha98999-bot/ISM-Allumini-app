@@ -1,11 +1,81 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/providers.dart';
 import '../../core/utils/normalizers.dart';
 import '../../data/models/alumni_profile.dart';
+
+@visibleForTesting
+Map<String, dynamic> buildProfileUpdatePayload({
+  required AlumniProfile profile,
+  required String fullName,
+  required String whatsappNo,
+  required String altEmail,
+  required String altPhone,
+  required String designation,
+  required String organisation,
+  required bool isRetired,
+  required int? retirementYear,
+  required String addressLine,
+  required String city,
+  required String state,
+  required String pincode,
+  String? selectedCourseId,
+  String? selectedCourseName,
+  String? customCourse,
+  String? selectedBranchId,
+  String? selectedBranchName,
+  String? customBranch,
+  int? batchYear,
+}) {
+  final altEmailClean = altEmail.trim();
+  final altPhoneClean = altPhone.trim();
+
+  final payload = <String, dynamic>{
+    'whatsapp_no': Normalizers.normalizePhone(whatsappNo.trim()),
+    'alt_email':
+        altEmailClean.isNotEmpty ? Normalizers.normalizeEmail(altEmailClean) : null,
+    'alternate_email':
+        altEmailClean.isNotEmpty ? Normalizers.normalizeEmail(altEmailClean) : null,
+    'alt_phone':
+        altPhoneClean.isNotEmpty ? Normalizers.normalizePhone(altPhoneClean) : null,
+    'alternate_phone':
+        altPhoneClean.isNotEmpty ? Normalizers.normalizePhone(altPhoneClean) : null,
+    'alt_phone_e164':
+        altPhoneClean.isNotEmpty ? Normalizers.normalizePhone(altPhoneClean) : null,
+    'current_position': designation.trim(),
+    'organisation': organisation.trim(),
+    'is_retired': isRetired,
+    'retirement_year': isRetired ? retirementYear : null,
+    'previous_designation': isRetired ? designation.trim() : null,
+    'previous_organisation': isRetired ? organisation.trim() : null,
+    'address_line': addressLine.trim(),
+    'city': city.trim(),
+    'state': state.trim(),
+    'pincode': pincode.trim(),
+  };
+
+  // Once alumni verification is complete, identity & academic record fields are locked.
+  if (!profile.isVerified) {
+    payload['full_name'] = fullName.trim();
+    if (selectedCourseId != null) payload['course_id'] = selectedCourseId;
+    if (selectedBranchId != null) payload['branch_id'] = selectedBranchId;
+    if (customCourse != null && customCourse.trim().isNotEmpty) {
+      payload['course_custom'] = customCourse.trim();
+    }
+    if (customBranch != null && customBranch.trim().isNotEmpty) {
+      payload['branch_custom'] = customBranch.trim();
+    }
+    if (selectedCourseName != null) payload['course_name'] = selectedCourseName;
+    if (selectedBranchName != null) payload['branch_name'] = selectedBranchName;
+    if (batchYear != null) payload['batch_year'] = batchYear;
+  }
+
+  return payload;
+}
 
 class ProfileSettingsView extends ConsumerStatefulWidget {
   const ProfileSettingsView({super.key});
@@ -23,16 +93,56 @@ class _ProfileSettingsViewState extends ConsumerState<ProfileSettingsView> {
   final _whatsappController = TextEditingController();
   final _altEmailController = TextEditingController();
   final _altPhoneController = TextEditingController();
+  final _customCourseController = TextEditingController();
+  final _customBranchController = TextEditingController();
   final _designationController = TextEditingController();
   final _organisationController = TextEditingController();
   final _addressController = TextEditingController();
   final _cityController = TextEditingController();
   final _stateController = TextEditingController();
   final _pincodeController = TextEditingController();
+
+  String? _selectedCourseId;
+  String? _selectedCourseName;
+  String? _selectedBranchId;
+  String? _selectedBranchName;
+  int? _batchYear;
   bool _isRetired = false;
   int? _retirementYear;
 
+  List<CourseItem> _courses = [];
+  List<BranchItem> _branches = [];
+  bool _loadingBranches = false;
+
   final _formKey = GlobalKey<FormState>();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCourses();
+  }
+
+  Future<void> _loadCourses() async {
+    try {
+      final list = await ref.read(authRepoProvider).fetchCourses();
+      if (mounted) setState(() => _courses = list);
+    } catch (_) {}
+  }
+
+  Future<void> _loadBranches(String courseId) async {
+    setState(() => _loadingBranches = true);
+    try {
+      final list = await ref.read(authRepoProvider).fetchBranches(courseId);
+      if (mounted) {
+        setState(() {
+          _branches = list;
+          _loadingBranches = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingBranches = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -40,6 +150,8 @@ class _ProfileSettingsViewState extends ConsumerState<ProfileSettingsView> {
     _whatsappController.dispose();
     _altEmailController.dispose();
     _altPhoneController.dispose();
+    _customCourseController.dispose();
+    _customBranchController.dispose();
     _designationController.dispose();
     _organisationController.dispose();
     _addressController.dispose();
@@ -54,6 +166,13 @@ class _ProfileSettingsViewState extends ConsumerState<ProfileSettingsView> {
     _whatsappController.text = profile.whatsappNo ?? profile.contactNo ?? '';
     _altEmailController.text = profile.altEmail ?? '';
     _altPhoneController.text = profile.altPhone ?? '';
+    _selectedCourseId = profile.courseId;
+    _selectedCourseName = profile.courseName;
+    _customCourseController.text = profile.courseCustom ?? '';
+    _selectedBranchId = profile.branchId;
+    _selectedBranchName = profile.branchName;
+    _customBranchController.text = profile.branchCustom ?? '';
+    _batchYear = profile.batchYear;
     _designationController.text = profile.currentPosition ?? '';
     _organisationController.text = profile.organisation ?? '';
     _addressController.text = profile.addressLine ?? '';
@@ -62,6 +181,10 @@ class _ProfileSettingsViewState extends ConsumerState<ProfileSettingsView> {
     _pincodeController.text = profile.pincode ?? '';
     _isRetired = profile.isRetired;
     _retirementYear = profile.retirementYear;
+
+    if (_selectedCourseId != null) {
+      _loadBranches(_selectedCourseId!);
+    }
   }
 
   Future<void> _saveProfile(AlumniProfile profile) async {
@@ -70,25 +193,49 @@ class _ProfileSettingsViewState extends ConsumerState<ProfileSettingsView> {
 
     try {
       final client = ref.read(supabaseClientProvider);
-      final altEmailClean = _altEmailController.text.trim();
-      final altPhoneClean = _altPhoneController.text.trim();
+      final updateMap = buildProfileUpdatePayload(
+        profile: profile,
+        fullName: _nameController.text,
+        whatsappNo: _whatsappController.text,
+        altEmail: _altEmailController.text,
+        altPhone: _altPhoneController.text,
+        designation: _designationController.text,
+        organisation: _organisationController.text,
+        isRetired: _isRetired,
+        retirementYear: _retirementYear,
+        addressLine: _addressController.text,
+        city: _cityController.text,
+        state: _stateController.text,
+        pincode: _pincodeController.text,
+        selectedCourseId: _selectedCourseId,
+        selectedCourseName: _selectedCourseName,
+        customCourse: _customCourseController.text,
+        selectedBranchId: _selectedBranchId,
+        selectedBranchName: _selectedBranchName,
+        customBranch: _customBranchController.text,
+        batchYear: _batchYear,
+      );
 
-      final updateMap = <String, dynamic>{
-        'full_name': _nameController.text.trim(),
-        'whatsapp_no': Normalizers.normalizePhone(_whatsappController.text.trim()),
-        'alt_email': altEmailClean.isNotEmpty ? Normalizers.normalizeEmail(altEmailClean) : null,
-        'alt_phone': altPhoneClean.isNotEmpty ? Normalizers.normalizePhone(altPhoneClean) : null,
-        'current_position': _designationController.text.trim(),
-        'organisation': _organisationController.text.trim(),
-        'is_retired': _isRetired,
-        'retirement_year': _isRetired ? _retirementYear : null,
-        'address_line': _addressController.text.trim(),
-        'city': _cityController.text.trim(),
-        'state': _stateController.text.trim(),
-        'pincode': _pincodeController.text.trim(),
-      };
+      try {
+        await client.from('profiles').update(updateMap).eq('id', profile.id);
+      } on PostgrestException catch (pe) {
+        debugPrint('Direct update caught PostgrestException: ${pe.message}.');
+        final lower = pe.message.toLowerCase();
+        if (lower.contains('locked') || lower.contains('verified')) {
+          rethrow;
+        }
+        final safeMap = Map<String, dynamic>.from(updateMap);
+        if (pe.message.contains('alt_email')) safeMap.remove('alt_email');
+        if (pe.message.contains('alt_phone')) safeMap.remove('alt_phone');
+        if (pe.message.contains('course_name')) safeMap.remove('course_name');
+        if (pe.message.contains('branch_name')) safeMap.remove('branch_name');
+        if (pe.message.contains('previous_')) {
+          safeMap.remove('previous_designation');
+          safeMap.remove('previous_organisation');
+        }
+        await client.from('profiles').update(safeMap).eq('id', profile.id);
+      }
 
-      await client.from('profiles').update(updateMap).eq('id', profile.id);
       ref.invalidate(alumniProfileProvider);
 
       if (mounted) {
@@ -100,12 +247,21 @@ class _ProfileSettingsViewState extends ConsumerState<ProfileSettingsView> {
           ),
         );
       }
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('Error updating profile: $e\n$st');
       if (mounted) {
+        String friendlyMsg = 'Failed to update profile. Please try again.';
+        final err = e.toString().toLowerCase();
+        if (e is PostgrestException && e.message.isNotEmpty &&
+            (err.contains('locked') || err.contains('verified'))) {
+          friendlyMsg = e.message;
+        } else if (err.contains('schema cache') || err.contains('column')) {
+          friendlyMsg = 'Database schema needs sync. Please run the latest Supabase setup SQL.';
+        }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: AppColors.error,
-            content: Text('Failed to update profile: $e'),
+            content: Text(friendlyMsg),
           ),
         );
       }
@@ -419,10 +575,6 @@ class _ProfileSettingsViewState extends ConsumerState<ProfileSettingsView> {
           value: profile.altEmail != null && profile.altEmail!.isNotEmpty
               ? profile.altEmail!
               : 'Not provided',
-          badge: profile.altEmail != null && profile.altEmail!.isNotEmpty
-              ? (profile.altEmailVerified ? 'Verified' : 'Unverified')
-              : null,
-          badgeColor: profile.altEmailVerified ? AppColors.success : AppColors.warning,
         ),
         const _GoldDivider(),
         _DetailRow(
@@ -494,7 +646,7 @@ class _ProfileSettingsViewState extends ConsumerState<ProfileSettingsView> {
         ),
         const _GoldDivider(),
         _DetailRow(
-          label: isRet ? 'Previous Organisation' : 'Organisation',
+          label: isRet ? 'Previous Organisation' : 'Current Organisation',
           value: (profile.organisation != null && profile.organisation!.isNotEmpty)
               ? profile.organisation!
               : 'Not provided',
@@ -565,9 +717,84 @@ class _ProfileSettingsViewState extends ConsumerState<ProfileSettingsView> {
   }
 
   // ---------------------------------------------------------------------------
-  // EDIT MODE (Reuses same validation as registration)
+  // EDIT MODE (Reuses same validation as registration; locks verified records)
   // ---------------------------------------------------------------------------
+  Widget _buildLockedField(
+    String label,
+    String value, {
+    String badgeText = 'Verified & Locked',
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.tint(AppColors.muted, 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.tint(AppColors.muted, 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          const Icon(Icons.lock_outline, size: 18, color: AppColors.muted),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.muted,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.deepNavy,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: AppColors.tint(AppColors.deepNavy, 0.08),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              badgeText,
+              style: const TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.deepNavy,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildEditMode(AlumniProfile profile) {
+    final isVerified = profile.isVerified;
+    final courseDisplay = (profile.courseCustom?.trim().isNotEmpty == true)
+        ? profile.courseCustom!.trim()
+        : (profile.courseName?.trim().isNotEmpty == true
+            ? profile.courseName!.trim()
+            : 'Not specified');
+    final branchDisplay = (profile.branchCustom?.trim().isNotEmpty == true)
+        ? profile.branchCustom!.trim()
+        : (profile.branchName?.trim().isNotEmpty == true
+            ? profile.branchName!.trim()
+            : (profile.departmentName ?? 'Not specified'));
+
     return Form(
       key: _formKey,
       child: ListView(
@@ -576,18 +803,30 @@ class _ProfileSettingsViewState extends ConsumerState<ProfileSettingsView> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: AppColors.tint(AppColors.heritageGold, 0.12),
+              color: isVerified
+                  ? AppColors.tint(AppColors.success, 0.1)
+                  : AppColors.tint(AppColors.heritageGold, 0.12),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.heritageGold),
+              border: Border.all(
+                color: isVerified ? AppColors.success : AppColors.heritageGold,
+              ),
             ),
-            child: const Row(
+            child: Row(
               children: [
-                Icon(Icons.info_outline, color: AppColors.deepNavy, size: 20),
-                SizedBox(width: 10),
+                Icon(
+                  isVerified
+                      ? Icons.verified_user_outlined
+                      : Icons.info_outline,
+                  color: isVerified ? AppColors.success : AppColors.deepNavy,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'You are in Edit Mode. Tap Save Changes when finished.',
-                    style: TextStyle(
+                    isVerified
+                        ? 'Verified Record Locked: Your Name, Admission No., Primary Email/Phone, Course, Branch, and Batch Year cannot be altered after verification. You can update WhatsApp, alternate contact, career details, and residential address.'
+                        : 'You are in Edit Mode. Tap Save Changes when finished.',
+                    style: const TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
                       color: AppColors.deepNavy,
@@ -600,30 +839,62 @@ class _ProfileSettingsViewState extends ConsumerState<ProfileSettingsView> {
           const SizedBox(height: 16),
 
           // Name
-          TextFormField(
-            controller: _nameController,
-            decoration: const InputDecoration(labelText: 'Full Name *'),
-            validator: (v) => (v == null || v.trim().length < 2) ? 'Please enter your full name' : null,
+          if (isVerified)
+            _buildLockedField('Full Name', profile.fullName)
+          else ...[
+            TextFormField(
+              controller: _nameController,
+              decoration: const InputDecoration(labelText: 'Full Name *'),
+              validator: (v) => (v == null || v.trim().length < 2)
+                  ? 'Please enter your full name'
+                  : null,
+            ),
+            const SizedBox(height: 14),
+          ],
+
+          _buildLockedField(
+            'Admission Number',
+            (profile.admissionNo?.trim().isNotEmpty == true)
+                ? profile.admissionNo!.trim()
+                : 'Not provided',
+            badgeText: isVerified ? 'Verified & Locked' : 'Immutable',
           ),
-          const SizedBox(height: 14),
+          _buildLockedField(
+            'Primary Email',
+            profile.email,
+            badgeText: isVerified ? 'Verified & Locked' : 'Account Email',
+          ),
+          _buildLockedField(
+            'Primary Mobile Number',
+            (profile.contactNo?.trim().isNotEmpty == true)
+                ? profile.contactNo!.trim()
+                : 'Not provided',
+            badgeText: isVerified ? 'Verified & Locked' : 'Account Phone',
+          ),
 
           // WhatsApp
           TextFormField(
             controller: _whatsappController,
             keyboardType: TextInputType.phone,
             decoration: const InputDecoration(
-              labelText: 'WhatsApp Mobile Number',
+              labelText: 'WhatsApp Mobile Number *',
               hintText: 'e.g. +91 9876543210',
             ),
+            validator: (v) {
+              if (v == null || v.trim().isEmpty) return 'WhatsApp number is required';
+              final digits = v.replaceAll(RegExp(r'\D'), '');
+              if (digits.length < 10) return 'Enter a valid 10-digit mobile number';
+              return null;
+            },
           ),
           const SizedBox(height: 14),
 
-          // Alt Email
+          // Alt Email (Optional - No Verification)
           TextFormField(
             controller: _altEmailController,
             keyboardType: TextInputType.emailAddress,
             decoration: const InputDecoration(
-              labelText: 'Alternate Email Address',
+              labelText: 'Alternate Email Address (Optional)',
               hintText: 'e.g. personal@gmail.com',
             ),
             validator: (v) {
@@ -640,16 +911,189 @@ class _ProfileSettingsViewState extends ConsumerState<ProfileSettingsView> {
           ),
           const SizedBox(height: 14),
 
-          // Alt Phone
+          // Alt Phone (Optional - No Verification)
           TextFormField(
             controller: _altPhoneController,
             keyboardType: TextInputType.phone,
             decoration: const InputDecoration(
-              labelText: 'Alternate Mobile Number',
+              labelText: 'Alternate Mobile Number (Optional)',
               hintText: 'e.g. +91 9876543210',
             ),
+            validator: (v) {
+              if (v == null || v.trim().isEmpty) return null;
+              final clean = Normalizers.normalizePhone(v);
+              if (clean.length < 10) return 'Enter a valid mobile number';
+              return null;
+            },
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 18),
+
+          // Academic Information (Locked after verification)
+          const Text(
+            'Academic & Alumni Record',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 14,
+              color: AppColors.deepNavy,
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          if (isVerified) ...[
+            _buildLockedField('Course / Degree', courseDisplay),
+            _buildLockedField('Branch / Specialisation', branchDisplay),
+            _buildLockedField(
+              'Passout Batch Year',
+              profile.batchYear != null
+                  ? 'Class of ${profile.batchYear}'
+                  : 'Not specified',
+            ),
+            const SizedBox(height: 4),
+          ] else ...[
+            // Course Dropdown
+            DropdownButtonFormField<String>(
+              initialValue: _courses.any((c) => c.id == _selectedCourseId)
+                  ? _selectedCourseId
+                  : null,
+              decoration: const InputDecoration(labelText: 'Course / Degree *'),
+              isExpanded: true,
+              hint: Text(_selectedCourseName ?? 'Select Course / Degree'),
+              items: [
+                for (final c in _courses)
+                  DropdownMenuItem(value: c.id, child: Text(c.name)),
+                const DropdownMenuItem(
+                    value: 'custom', child: Text('Other course (write below)')),
+              ],
+              onChanged: (val) {
+                setState(() {
+                  _selectedCourseId = val;
+                  if (val == 'custom') {
+                    _selectedCourseName = 'Other';
+                    _branches = [];
+                    _selectedBranchId = null;
+                  } else if (val != null) {
+                    final c = _courses.where((x) => x.id == val).firstOrNull;
+                    _selectedCourseName = c?.name;
+                    _selectedBranchId = null;
+                    _selectedBranchName = null;
+                    _loadBranches(val);
+                  }
+                });
+              },
+              validator: (val) => ((val == null || val.isEmpty) &&
+                      (_selectedCourseName == null ||
+                          _selectedCourseName!.isEmpty))
+                  ? 'Please select your course / degree'
+                  : null,
+            ),
+            if (_selectedCourseId == 'custom') ...[
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _customCourseController,
+                decoration:
+                    const InputDecoration(labelText: 'Write Your Course Name *'),
+                validator: (v) => (_selectedCourseId == 'custom' &&
+                        (v == null || v.trim().isEmpty))
+                    ? 'Please write your course name'
+                    : null,
+              ),
+            ],
+            const SizedBox(height: 14),
+
+            // Branch Dropdown
+            DropdownButtonFormField<String>(
+              initialValue: _branches.any((b) => b.id == _selectedBranchId)
+                  ? _selectedBranchId
+                  : null,
+              decoration: InputDecoration(
+                labelText: 'Branch / Specialisation *',
+                suffixIcon: _loadingBranches
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: Padding(
+                            padding: EdgeInsets.all(12),
+                            child: CircularProgressIndicator(strokeWidth: 2)))
+                    : null,
+              ),
+              isExpanded: true,
+              hint:
+                  Text(_selectedBranchName ?? 'Select Branch / Specialisation'),
+              items: [
+                for (final b in _branches)
+                  DropdownMenuItem(
+                    value: b.id,
+                    child: Text(
+                      b.isDiscontinued ? '${b.name} (Discontinued)' : b.name,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                const DropdownMenuItem(
+                    value: 'custom',
+                    child: Text(
+                        'My branch is not listed / discontinued: write here')),
+              ],
+              onChanged: (val) {
+                setState(() {
+                  _selectedBranchId = val;
+                  if (val == 'custom') {
+                    _selectedBranchName = null;
+                  } else if (val != null) {
+                    final b = _branches.where((x) => x.id == val).firstOrNull;
+                    _selectedBranchName = b?.name;
+                  }
+                });
+              },
+              validator: (val) {
+                if (_selectedCourseId == 'custom') return null;
+                if ((val == null || val.isEmpty) &&
+                    (_selectedBranchName == null ||
+                        _selectedBranchName!.isEmpty)) {
+                  return 'Please select your branch / specialisation';
+                }
+                return null;
+              },
+            ),
+            if (_selectedBranchId == 'custom') ...[
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _customBranchController,
+                decoration: const InputDecoration(
+                    labelText: 'Write Your Branch / Specialisation *'),
+                validator: (v) => (_selectedBranchId == 'custom' &&
+                        (v == null || v.trim().isEmpty))
+                    ? 'Please enter your branch name'
+                    : null,
+              ),
+            ],
+            const SizedBox(height: 14),
+
+            // Passout Batch Year
+            DropdownButtonFormField<int>(
+              initialValue: _batchYear,
+              decoration:
+                  const InputDecoration(labelText: 'Passout Batch Year *'),
+              items: [
+                for (int y = DateTime.now().year + 1; y >= 1930; y--)
+                  DropdownMenuItem(value: y, child: Text('Class of $y')),
+              ],
+              onChanged: (y) => setState(() => _batchYear = y),
+              validator: (y) =>
+                  y == null ? 'Passout batch year is required' : null,
+            ),
+            const SizedBox(height: 18),
+          ],
+
+          // Professional Information Header
+          const Text(
+            'Professional Record',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 14,
+              color: AppColors.deepNavy,
+            ),
+          ),
+          const SizedBox(height: 8),
 
           // Retired Checkbox
           CheckboxListTile(
@@ -657,25 +1101,37 @@ class _ProfileSettingsViewState extends ConsumerState<ProfileSettingsView> {
             title: const Text('I am retired', style: TextStyle(fontWeight: FontWeight.w700)),
             subtitle: const Text('Toggle to record former designation and retirement year', style: TextStyle(fontSize: 12)),
             value: _isRetired,
-            onChanged: (v) => setState(() => _isRetired = v ?? false),
+            onChanged: (v) {
+              setState(() {
+                _isRetired = v ?? false;
+              });
+            },
           ),
           const SizedBox(height: 10),
 
-          // Designation
+          // Designation (Compulsory)
           TextFormField(
+            key: ValueKey('designation_$_isRetired'),
             controller: _designationController,
             decoration: InputDecoration(
-              labelText: _isRetired ? 'Previous Designation' : 'Current Designation',
+              labelText: _isRetired ? 'Previous Designation *' : 'Current Designation *',
             ),
+            validator: (v) => (v == null || v.trim().isEmpty)
+                ? (_isRetired ? 'Previous designation is required' : 'Current designation is required')
+                : null,
           ),
           const SizedBox(height: 14),
 
-          // Organisation
+          // Organisation (Compulsory)
           TextFormField(
+            key: ValueKey('org_$_isRetired'),
             controller: _organisationController,
             decoration: InputDecoration(
-              labelText: _isRetired ? 'Previous Organisation' : 'Current Organisation',
+              labelText: _isRetired ? 'Previous Organisation *' : 'Current Organisation *',
             ),
+            validator: (v) => (v == null || v.trim().isEmpty)
+                ? (_isRetired ? 'Previous organisation is required' : 'Current organisation is required')
+                : null,
           ),
           const SizedBox(height: 14),
 
@@ -683,48 +1139,57 @@ class _ProfileSettingsViewState extends ConsumerState<ProfileSettingsView> {
           if (_isRetired) ...[
             DropdownButtonFormField<int>(
               initialValue: _retirementYear ?? DateTime.now().year,
-              decoration: const InputDecoration(labelText: 'Retirement Year'),
+              decoration: const InputDecoration(labelText: 'Retirement Year *'),
               items: [
                 for (int y = DateTime.now().year; y >= 1950; y--)
                   DropdownMenuItem(value: y, child: Text(y.toString())),
               ],
               onChanged: (y) => setState(() => _retirementYear = y),
+              validator: (yr) => (_isRetired && yr == null) ? 'Retirement year is required' : null,
             ),
             const SizedBox(height: 14),
           ],
 
-          // Address Line
+          // Address Line (Compulsory)
           TextFormField(
             controller: _addressController,
-            decoration: const InputDecoration(labelText: 'Address Line'),
+            decoration: const InputDecoration(labelText: 'Address Line *'),
+            validator: (v) => (v == null || v.trim().isEmpty) ? 'Address is required' : null,
           ),
           const SizedBox(height: 14),
 
-          // City & State
+          // City & State (Compulsory)
           Row(
             children: [
               Expanded(
                 child: TextFormField(
                   controller: _cityController,
-                  decoration: const InputDecoration(labelText: 'City'),
+                  decoration: const InputDecoration(labelText: 'City *'),
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'City is required' : null,
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: TextFormField(
                   controller: _stateController,
-                  decoration: const InputDecoration(labelText: 'State'),
+                  decoration: const InputDecoration(labelText: 'State *'),
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'State is required' : null,
                 ),
               ),
             ],
           ),
           const SizedBox(height: 14),
 
-          // PIN Code
+          // PIN Code (Compulsory)
           TextFormField(
             controller: _pincodeController,
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'PIN / Postal Code'),
+            decoration: const InputDecoration(labelText: 'PIN / Postal Code *'),
+            validator: (v) {
+              final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
+              if (digits.length != 6) return 'Enter a valid 6-digit PIN code';
+              return null;
+            },
           ),
           const SizedBox(height: 24),
 
@@ -1019,6 +1484,8 @@ void _showLogoutConfirmation(BuildContext context, WidgetRef ref) {
                                     try {
                                       await ref.read(authRepoProvider).signOut();
                                       ref.invalidate(alumniProfileProvider);
+                                      ref.invalidate(myActivitiesProvider);
+                                      ref.invalidate(myBookingsProvider);
                                       if (ctx.mounted) Navigator.pop(dialogCtx);
                                       if (context.mounted) {
                                         context.go('/login');

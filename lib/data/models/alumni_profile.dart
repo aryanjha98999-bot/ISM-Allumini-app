@@ -174,21 +174,25 @@ class AlumniProfile {
           ? m['departments']['name'] as String?
           : null,
       courseId: m['course_id']?.toString(),
-      courseName: m['courses'] != null ? m['courses']['name'] as String? : null,
+      courseName: m['course_name'] as String? ??
+          m['course'] as String? ??
+          (m['courses'] is Map ? m['courses']['name'] as String? : null),
       courseCustom: m['course_custom'] as String?,
       branchId: m['branch_id']?.toString(),
-      branchName: m['branches'] != null ? m['branches']['name'] as String? : null,
+      branchName: m['branch_name'] as String? ??
+          m['branch'] as String? ??
+          (m['branches'] is Map ? m['branches']['name'] as String? : null),
       branchCustom: m['branch_custom'] as String?,
       branchYearsOffered: m['branch_years_offered'] as String?,
       branchReviewStatus: m['branch_review_status'] as String? ?? 'none',
-      altEmail: m['alt_email'] as String?,
-      altPhone: m['alt_phone_e164'] as String?,
+      altEmail: (m['alt_email'] ?? m['alternate_email']) as String?,
+      altPhone: (m['alt_phone'] ?? m['alternate_phone'] ?? m['alt_phone_e164']) as String?,
       altEmailVerified: m['alt_email_verified'] as bool? ?? false,
       isRetired: m['is_retired'] as bool? ?? false,
       retirementYear: m['retirement_year'] as int?,
       batchYear: m['batch_year'] as int?,
-      currentPosition: m['current_position'] as String?,
-      organisation: m['organisation'] as String?,
+      currentPosition: (m['current_position'] ?? m['previous_designation']) as String?,
+      organisation: (m['organisation'] ?? m['previous_organisation']) as String?,
       addressLine: m['address_line'] as String?,
       city: m['city'] as String?,
       state: m['state'] as String?,

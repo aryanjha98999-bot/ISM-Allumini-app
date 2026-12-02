@@ -158,7 +158,7 @@ void main() {
       expect(estCatCSuite.gst, 360);
       expect(estCatCSuite.total, 3360);
 
-      // Category D: Standard Rs 1500, Suite Rs 2500
+      // Category D: Standard Rs 1200, Suite Rs 2000
       final estCatD = AlumniBookingRepository.calculateTariffLocal(
         roomType: 'suite',
         numRooms: 1,
@@ -166,9 +166,9 @@ void main() {
         departureAt: departure,
         category: 'D',
       );
-      expect(estCatD.unitRate, 2500);
-      expect(estCatD.subtotal, 5000);
-      expect(estCatD.total, 5600);
+      expect(estCatD.unitRate, 2000);
+      expect(estCatD.subtotal, 4000);
+      expect(estCatD.total, 4480);
     });
   });
 

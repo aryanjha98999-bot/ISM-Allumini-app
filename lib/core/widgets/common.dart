@@ -165,21 +165,35 @@ class StatusChip extends StatelessWidget {
   final String? label;
 
   static Color colorFor(String s) {
-    switch (s.toLowerCase()) {
+    switch (s.trim().toLowerCase()) {
       case 'approved':
+      case 'confirmed':
       case 'verified':
       case 'published':
       case 'completed':
+      case 'checked_in':
+      case 'checked_out':
         return AppColors.success;
       case 'rejected':
-      case 'cancelled':
+      case 'rejected_by_edc':
+      case 'rejected_by_dean':
         return AppColors.error;
-      case 'pending':
-      case 'draft':
-      case 'awaiting_approval':
-        return AppColors.warning;
-      default:
+      case 'cancelled':
+      case 'cancelled_by_user':
+      case 'cancelled_by_edc':
+      case 'cancelled_by_dean':
         return AppColors.muted;
+      case 'submitted':
+      case 'pending':
+      case 'pending_edc':
+      case 'awaiting_approval_edc':
+      case 'awaiting_approval':
+      case 'pending_dean':
+      case 'approved_by_dean':
+      case 'dean_approved':
+      case 'draft':
+      default:
+        return AppColors.warning;
     }
   }
 

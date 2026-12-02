@@ -35,7 +35,7 @@ class AlumniAuthRepository {
   Stream<AuthState> get authStateChanges => _client.auth.onAuthStateChange;
   User? get currentUser => _client.auth.currentUser;
 
-  /// Sign in with password using primary email, registered mobile, or verified alternate email.
+  /// Sign in with password using primary email or registered mobile number.
   /// Failures return a generic "Invalid credentials" error without exposing identifier existence.
   Future<void> signInWithPassword(String identifier, String password) async {
     final cleanId = identifier.trim();
@@ -110,6 +110,9 @@ class AlumniAuthRepository {
   Future<void> signOut() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('iitism_session_login_timestamp_ms');
+    await prefs.remove('iitism_local_activities');
+    await prefs.remove('iitism_local_donations');
+    await prefs.remove('iitism_local_bookings');
     await _client.auth.signOut();
   }
 
@@ -134,20 +137,27 @@ class AlumniAuthRepository {
     try {
       data = await _client
           .from('profiles')
-          .select('*, courses(name), branches(name)')
+          .select('*')
           .eq('id', user.id)
           .maybeSingle();
-    } catch (_) {
-      try {
-        data = await _client
-            .from('profiles')
-            .select('*')
-            .eq('id', user.id)
-            .maybeSingle();
-      } catch (_) {}
+    } catch (e) {
+      debugPrint('Error fetching profile: $e');
     }
 
     if (data != null) {
+      final courseIdStr = data['course_id']?.toString();
+      final branchIdStr = data['branch_id']?.toString();
+      // If course_name or branch_name is missing, try enriching from caches
+      if (data['course_name'] == null && courseIdStr != null) {
+        final courses = await fetchCourses();
+        final c = courses.where((item) => item.id == courseIdStr).firstOrNull;
+        if (c != null) data['course_name'] = c.name;
+      }
+      if (data['branch_name'] == null && branchIdStr != null && courseIdStr != null) {
+        final branches = await fetchBranches(courseIdStr);
+        final b = branches.where((item) => item.id == branchIdStr).firstOrNull;
+        if (b != null) data['branch_name'] = b.name;
+      }
       return AlumniProfile.fromMap(data);
     }
 
@@ -367,8 +377,6 @@ class AlumniAuthRepository {
     String? email,
     String? phone,
     String? admissionNo,
-    String? altEmail,
-    String? altPhone,
   }) async {
     try {
       final res = await _client.rpc(
@@ -383,12 +391,8 @@ class AlumniAuthRepository {
           'p_admission_no': admissionNo != null && admissionNo.trim().isNotEmpty
               ? Normalizers.normalizeAdmissionNo(admissionNo)
               : null,
-          'p_alt_email': altEmail != null && altEmail.trim().isNotEmpty
-              ? Normalizers.normalizeEmail(altEmail)
-              : null,
-          'p_alt_phone': altPhone != null && altPhone.trim().isNotEmpty
-              ? Normalizers.normalizePhone(altPhone)
-              : null,
+          'p_alt_email': null,
+          'p_alt_phone': null,
         },
       );
       if (res is Map<String, dynamic>) {
@@ -814,7 +818,10 @@ class AlumniAuthRepository {
       'role': 'alumni',
       'verification_status': 'pending',
       'alt_email': ?altEmailNorm,
+      'alternate_email': ?altEmailNorm,
       'alt_phone': ?altPhoneE164,
+      'alternate_phone': ?altPhoneE164,
+      'alt_phone_e164': ?altPhoneE164,
       if (courseCustom != null && courseCustom.trim().isNotEmpty)
         'course_custom': courseCustom.trim(),
       if (branchCustom != null && branchCustom.trim().isNotEmpty)
@@ -826,6 +833,10 @@ class AlumniAuthRepository {
       if (isRetired) 'is_retired': true,
       if (isRetired && retirementYear != null)
         'retirement_year': retirementYear,
+      if (isRetired && currentPosition != null && currentPosition.trim().isNotEmpty)
+        'previous_designation': currentPosition.trim(),
+      if (isRetired && organisation != null && organisation.trim().isNotEmpty)
+        'previous_organisation': organisation.trim(),
       'possible_duplicate_of': ?possibleDuplicateOf,
       if (duplicateReviewStatus != 'none')
         'duplicate_review_status': duplicateReviewStatus,

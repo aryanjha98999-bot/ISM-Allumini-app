@@ -37,8 +37,20 @@ final activityRepoProvider = Provider<AlumniActivityRepository>((ref) {
   );
 });
 
+// Auth state stream & active user ID (ensures all user-scoped providers reset cleanly on user switch)
+final authStateChangesProvider = StreamProvider<AuthState>((ref) {
+  return ref.watch(supabaseClientProvider).auth.onAuthStateChange;
+});
+
+final authUserIdProvider = Provider<String?>((ref) {
+  ref.watch(authStateChangesProvider);
+  return ref.watch(supabaseClientProvider).auth.currentUser?.id;
+});
+
 // Current User Profile
 final alumniProfileProvider = FutureProvider<AlumniProfile?>((ref) async {
+  final uid = ref.watch(authUserIdProvider);
+  if (uid == null || uid.isEmpty) return null;
   final repo = ref.watch(authRepoProvider);
   return repo.fetchProfile();
 });
@@ -83,6 +95,8 @@ final allNoticesProvider = FutureProvider<List<Notice>>((ref) async {
 
 // My Bookings
 final myBookingsProvider = FutureProvider<List<BookingRequest>>((ref) async {
+  final uid = ref.watch(authUserIdProvider);
+  if (uid == null || uid.isEmpty) return [];
   final client = ref.watch(supabaseClientProvider);
   final email = client.auth.currentUser?.email;
   if (email == null || email.isEmpty) return [];
@@ -92,6 +106,8 @@ final myBookingsProvider = FutureProvider<List<BookingRequest>>((ref) async {
 
 // My Activities
 final myActivitiesProvider = FutureProvider<List<ActivityItem>>((ref) async {
+  final uid = ref.watch(authUserIdProvider);
+  if (uid == null || uid.isEmpty) return [];
   final repo = ref.watch(activityRepoProvider);
   return repo.fetchMyActivity();
 });

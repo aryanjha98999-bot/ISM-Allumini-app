@@ -77,21 +77,11 @@ class _RegistrationWizardViewState
   bool _emailAvailable = false;
   String? _emailError;
 
-  Timer? _altEmailDebounce;
-  bool _altEmailChecking = false;
-  bool _altEmailAvailable = false;
-  String? _altEmailError;
-
   Timer? _phoneDebounce;
   bool _phoneChecking = false;
   bool _phoneAvailable = false;
   String? _phoneError;
   String? _phoneMaskedEmail;
-
-  Timer? _altPhoneDebounce;
-  bool _altPhoneChecking = false;
-  bool _altPhoneAvailable = false;
-  String? _altPhoneError;
 
   // Admission Number state machine (Bug 3)
   Timer? _admissionDebounce;
@@ -107,16 +97,12 @@ class _RegistrationWizardViewState
     _contactController.addListener(_onContactChanged);
     _admissionNoController.addListener(_onAdmissionChanged);
     _emailController.addListener(_onEmailChanged);
-    _altEmailController.addListener(_onAltEmailChanged);
-    _altPhoneController.addListener(_onAltPhoneChanged);
   }
 
   @override
   void dispose() {
     _emailDebounce?.cancel();
-    _altEmailDebounce?.cancel();
     _phoneDebounce?.cancel();
-    _altPhoneDebounce?.cancel();
     _admissionDebounce?.cancel();
 
     _nameController.dispose();
@@ -148,6 +134,8 @@ class _RegistrationWizardViewState
       _sameAsContact = val ?? false;
       if (_sameAsContact) {
         _whatsappController.text = _contactController.text;
+      } else {
+        _whatsappController.clear();
       }
     });
   }
@@ -198,48 +186,6 @@ class _RegistrationWizardViewState
         }
       } catch (_) {
         if (mounted) setState(() => _phoneChecking = false);
-      }
-    });
-  }
-
-  void _onAltPhoneChanged() {
-    final text = _altPhoneController.text.trim();
-    _altPhoneDebounce?.cancel();
-    final digits = text.replaceAll(RegExp(r'\D'), '');
-    if (digits.length < 10) {
-      setState(() {
-        _altPhoneChecking = false;
-        _altPhoneAvailable = false;
-        _altPhoneError = null;
-      });
-      return;
-    }
-
-    _altPhoneDebounce = Timer(const Duration(milliseconds: 500), () async {
-      if (!mounted) return;
-      setState(() {
-        _altPhoneChecking = true;
-        _altPhoneError = null;
-      });
-      try {
-        final repo = ref.read(authRepoProvider);
-        final res = await repo.checkAvailability(altPhone: text);
-        if (!mounted) return;
-        if (res['available'] == false && res['code'] == 'ALT_PHONE_EXISTS') {
-          setState(() {
-            _altPhoneChecking = false;
-            _altPhoneAvailable = false;
-            _altPhoneError = res['message']?.toString();
-          });
-        } else {
-          setState(() {
-            _altPhoneChecking = false;
-            _altPhoneAvailable = true;
-            _altPhoneError = null;
-          });
-        }
-      } catch (_) {
-        if (mounted) setState(() => _altPhoneChecking = false);
       }
     });
   }
@@ -423,47 +369,6 @@ class _RegistrationWizardViewState
     });
   }
 
-  void _onAltEmailChanged() {
-    final text = _altEmailController.text.trim();
-    _altEmailDebounce?.cancel();
-    if (!text.contains('@') || text.length < 5) {
-      setState(() {
-        _altEmailChecking = false;
-        _altEmailAvailable = false;
-        _altEmailError = null;
-      });
-      return;
-    }
-
-    _altEmailDebounce = Timer(const Duration(milliseconds: 500), () async {
-      if (!mounted) return;
-      setState(() {
-        _altEmailChecking = true;
-        _altEmailError = null;
-      });
-      try {
-        final repo = ref.read(authRepoProvider);
-        final res = await repo.checkAvailability(altEmail: text);
-        if (!mounted) return;
-        if (res['available'] == false && res['code'] == 'ALT_EMAIL_EXISTS') {
-          setState(() {
-            _altEmailChecking = false;
-            _altEmailAvailable = false;
-            _altEmailError = res['message']?.toString();
-          });
-        } else {
-          setState(() {
-            _altEmailChecking = false;
-            _altEmailAvailable = true;
-            _altEmailError = null;
-          });
-        }
-      } catch (_) {
-        if (mounted) setState(() => _altEmailChecking = false);
-      }
-    });
-  }
-
   void _openClaimDialog() {
     final notesController = TextEditingController();
     showDialog(
@@ -611,6 +516,10 @@ class _RegistrationWizardViewState
         debugPrint('Auto login post registration note: $loginErr');
       }
 
+      ref.invalidate(alumniProfileProvider);
+      ref.invalidate(myActivitiesProvider);
+      ref.invalidate(myBookingsProvider);
+
       final status = res['verificationStatus'] ?? res['status'] ?? 'pending';
       final flagged = res['flagged'] == true;
 
@@ -633,10 +542,6 @@ class _RegistrationWizardViewState
           _admissionError = e.message;
           _claimedProfileId = e.existingProfileId;
         });
-      } else if (e.code == 'ALT_EMAIL_EXISTS') {
-        setState(() => _altEmailError = e.message);
-      } else if (e.code == 'ALT_PHONE_EXISTS') {
-        setState(() => _altPhoneError = e.message);
       } else {
         final isUnavailable = e.code == 'UNAVAILABLE' ||
             e.code == 'NOT_FOUND' ||
@@ -947,7 +852,7 @@ class _RegistrationWizardViewState
                                   ),
                                 ),
                                 subtitle: const Text(
-                                  "Optional for older batches; verification will be routed to Alumni Cell for manual review.",
+                                  "For older pre-digitisation alumni only; routes verification to Alumni Cell for manual review.",
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: AppColors.muted,
@@ -1039,8 +944,16 @@ class _RegistrationWizardViewState
                                 keyboardType: TextInputType.phone,
                                 decoration: const InputDecoration(
                                   labelText: 'WhatsApp Mobile *',
-                                  hintText: 'Enter WhatsApp number with country code',
+                                  hintText: 'Enter 10-digit WhatsApp number',
                                 ),
+                                validator: (v) {
+                                  if (_sameAsContact) return null;
+                                  final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
+                                  if (digits.length < 10) {
+                                    return 'Enter a valid 10-digit WhatsApp number';
+                                  }
+                                  return null;
+                                },
                               ),
                             ],
                             const SizedBox(height: 20),
@@ -1114,10 +1027,15 @@ class _RegistrationWizardViewState
                                                 color: AppColors.error)
                                             : null)),
                               ),
-                              validator: (v) =>
-                                  (v == null || !v.contains('@'))
-                                      ? 'Enter a valid email'
-                                      : null,
+                              validator: (v) {
+                                final val = v?.trim() ?? '';
+                                if (!RegExp(
+                                  r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$',
+                                ).hasMatch(val)) {
+                                  return 'Enter a valid email address';
+                                }
+                                return null;
+                              },
                             ),
                             if (_emailError != null) ...[
                               const SizedBox(height: 6),
@@ -1235,38 +1153,19 @@ class _RegistrationWizardViewState
                             ),
                             const SizedBox(height: 14),
 
-                            // Alternate Email (Item 6)
+                            // Alternate Email (Optional - No Verification Required)
                             TextFormField(
                               controller: _altEmailController,
                               keyboardType: TextInputType.emailAddress,
-                              decoration: InputDecoration(
+                              decoration: const InputDecoration(
                                 labelText: 'Alternate Email ID (Optional)',
                                 hintText: 'e.g. personal or work email',
-                                helperText:
-                                    'Used for account recovery and verified login',
-                                suffixIcon: _altEmailChecking
-                                    ? const Padding(
-                                        padding: EdgeInsets.all(12),
-                                        child: SizedBox(
-                                          width: 16,
-                                          height: 16,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        ),
-                                      )
-                                    : (_altEmailAvailable
-                                        ? const Icon(Icons.check_circle,
-                                            color: AppColors.success)
-                                        : (_altEmailError != null
-                                            ? const Icon(Icons.error,
-                                                color: AppColors.error)
-                                            : null)),
+                                helperText: 'Secondary contact email (optional)',
                               ),
                               validator: (v) {
                                 final val = v?.trim() ?? '';
                                 if (val.isEmpty) return null;
-                                if (!val.contains('@')) {
+                                if (!val.contains('@') || val.length < 5) {
                                   return 'Enter a valid email ID';
                                 }
                                 if (val.toLowerCase() ==
@@ -1276,45 +1175,16 @@ class _RegistrationWizardViewState
                                 return null;
                               },
                             ),
-                            if (_altEmailError != null) ...[
-                              const SizedBox(height: 6),
-                              Text(
-                                _altEmailError!,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.error,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
                             const SizedBox(height: 14),
 
-                            // Alternate Phone (Item 6)
+                            // Alternate Phone (Optional - No Verification Required)
                             TextFormField(
                               controller: _altPhoneController,
                               keyboardType: TextInputType.phone,
-                              decoration: InputDecoration(
+                              decoration: const InputDecoration(
                                 labelText: 'Alternate Phone Number (Optional)',
                                 hintText: 'e.g. +919876543211',
-                                helperText: 'Secondary contact number',
-                                suffixIcon: _altPhoneChecking
-                                    ? const Padding(
-                                        padding: EdgeInsets.all(12),
-                                        child: SizedBox(
-                                          width: 16,
-                                          height: 16,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        ),
-                                      )
-                                    : (_altPhoneAvailable
-                                        ? const Icon(Icons.check_circle,
-                                            color: AppColors.success)
-                                        : (_altPhoneError != null
-                                            ? const Icon(Icons.error,
-                                                color: AppColors.error)
-                                            : null)),
+                                helperText: 'Secondary contact number (optional)',
                               ),
                               validator: (v) {
                                 final val = v?.trim() ?? '';
@@ -1322,7 +1192,7 @@ class _RegistrationWizardViewState
                                 final digits =
                                     val.replaceAll(RegExp(r'\D'), '');
                                 if (digits.length < 10) {
-                                  return 'Enter at least 10 digits';
+                                  return 'Enter a valid 10-digit number';
                                 }
                                 if (val == _contactController.text.trim()) {
                                   return 'Alternate phone cannot match primary phone';
@@ -1330,17 +1200,6 @@ class _RegistrationWizardViewState
                                 return null;
                               },
                             ),
-                            if (_altPhoneError != null) ...[
-                              const SizedBox(height: 6),
-                              Text(
-                                _altPhoneError!,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.error,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
                             const SizedBox(height: 18),
 
                             // Course Dropdown (Item 5 & Bug 1)
@@ -1348,6 +1207,7 @@ class _RegistrationWizardViewState
                               data: (courses) =>
                                   DropdownButtonFormField<CourseItem>(
                                 initialValue: _selectedCourse,
+                                isExpanded: true,
                                 decoration: const InputDecoration(
                                   labelText: 'Course / Programme *',
                                   hintText: 'Select your degree programme',
@@ -1355,7 +1215,10 @@ class _RegistrationWizardViewState
                                 items: courses.map((c) {
                                   return DropdownMenuItem(
                                     value: c,
-                                    child: Text(c.name),
+                                    child: Text(
+                                      c.name,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   );
                                 }).toList(),
                                 onChanged: (c) {
@@ -1436,6 +1299,7 @@ class _RegistrationWizardViewState
                                             initialValue: _isCustomBranch
                                                 ? '__CUSTOM__'
                                                 : _selectedBranch?.id,
+                                            isExpanded: true,
                                             decoration: const InputDecoration(
                                               labelText:
                                                   'Branch / Specialisation *',
@@ -1649,9 +1513,13 @@ class _RegistrationWizardViewState
                                           _customYearsOfferedController,
                                       decoration: const InputDecoration(
                                         labelText:
-                                            'Years it was offered (approx. optional)',
+                                            'Years it was offered (approx.) *',
                                         hintText: 'e.g. 1975-2005',
                                       ),
+                                      validator: (v) => (v == null ||
+                                              v.trim().isEmpty)
+                                          ? 'Enter approximate years offered'
+                                          : null,
                                     ),
                                   ],
                                 ),
@@ -1742,15 +1610,16 @@ class _RegistrationWizardViewState
                                     decoration: InputDecoration(
                                       labelText: _isRetired
                                           ? 'Previous Designation *'
-                                          : 'Current Designation',
+                                          : 'Current Designation *',
                                       hintText: _isRetired
                                           ? 'e.g. Chief Mining Engineer, Director'
                                           : 'e.g. Senior Software Engineer, Director',
                                     ),
                                     validator: (v) {
-                                      if (_isRetired &&
-                                          (v == null || v.trim().isEmpty)) {
-                                        return 'Previous designation is required';
+                                      if (v == null || v.trim().isEmpty) {
+                                        return _isRetired
+                                            ? 'Previous designation is required'
+                                            : 'Current designation is required';
                                       }
                                       return null;
                                     },
@@ -1761,15 +1630,16 @@ class _RegistrationWizardViewState
                                     decoration: InputDecoration(
                                       labelText: _isRetired
                                           ? 'Previous Organisation (from which you retired) *'
-                                          : 'Company / Organisation',
+                                          : 'Company / Organisation *',
                                       hintText: _isRetired
                                           ? 'e.g. Coal India Ltd., ONGC'
                                           : 'e.g. Google, Tata Steel',
                                     ),
                                     validator: (v) {
-                                      if (_isRetired &&
-                                          (v == null || v.trim().isEmpty)) {
-                                        return 'Previous organisation is required';
+                                      if (v == null || v.trim().isEmpty) {
+                                        return _isRetired
+                                            ? 'Previous organisation is required'
+                                            : 'Company / organisation is required';
                                       }
                                       return null;
                                     },
@@ -1779,8 +1649,7 @@ class _RegistrationWizardViewState
                                     DropdownButtonFormField<int>(
                                       initialValue: _selectedRetirementYear,
                                       decoration: const InputDecoration(
-                                        labelText:
-                                            'Year of Retirement (Optional)',
+                                        labelText: 'Year of Retirement *',
                                       ),
                                       items: List.generate(
                                         currentYear - 1950 + 1,
@@ -1795,6 +1664,9 @@ class _RegistrationWizardViewState
                                       onChanged: (yr) => setState(
                                         () => _selectedRetirementYear = yr,
                                       ),
+                                      validator: (yr) => (_isRetired && yr == null)
+                                          ? 'Please select year of retirement'
+                                          : null,
                                     ),
                                   ],
                                 ],
@@ -1802,12 +1674,16 @@ class _RegistrationWizardViewState
                             ),
                             const SizedBox(height: 14),
 
-                            // Location Fields
+                            // Location Fields (Compulsory)
                             TextFormField(
                               controller: _addressController,
                               decoration: const InputDecoration(
-                                labelText: 'Residential Address',
+                                labelText: 'Residential Address *',
+                                hintText: 'House/Flat No., Street, Area',
                               ),
+                              validator: (v) => (v == null || v.trim().isEmpty)
+                                  ? 'Residential address is required'
+                                  : null,
                             ),
                             const SizedBox(height: 14),
                             Row(
@@ -1816,8 +1692,12 @@ class _RegistrationWizardViewState
                                   child: TextFormField(
                                     controller: _cityController,
                                     decoration: const InputDecoration(
-                                      labelText: 'City',
+                                      labelText: 'City *',
+                                      hintText: 'e.g. Dhanbad',
                                     ),
+                                    validator: (v) => (v == null || v.trim().isEmpty)
+                                        ? 'City is required'
+                                        : null,
                                   ),
                                 ),
                                 const SizedBox(width: 12),
@@ -1825,8 +1705,12 @@ class _RegistrationWizardViewState
                                   child: TextFormField(
                                     controller: _stateController,
                                     decoration: const InputDecoration(
-                                      labelText: 'State',
+                                      labelText: 'State *',
+                                      hintText: 'e.g. Jharkhand',
                                     ),
+                                    validator: (v) => (v == null || v.trim().isEmpty)
+                                        ? 'State is required'
+                                        : null,
                                   ),
                                 ),
                               ],
@@ -1836,8 +1720,16 @@ class _RegistrationWizardViewState
                               controller: _pincodeController,
                               keyboardType: TextInputType.number,
                               decoration: const InputDecoration(
-                                labelText: 'PIN Code',
+                                labelText: 'PIN Code *',
+                                hintText: '6-digit PIN code',
                               ),
+                              validator: (v) {
+                                final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
+                                if (digits.length != 6) {
+                                  return 'Enter a valid 6-digit PIN code';
+                                }
+                                return null;
+                              },
                             ),
                             const SizedBox(height: 14),
 

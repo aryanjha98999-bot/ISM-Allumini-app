@@ -27,7 +27,9 @@ class _IsmAlumniAppState extends ConsumerState<IsmAlumniApp> with WidgetsBinding
       final client = ref.read(supabaseClientProvider);
       client.auth.onAuthStateChange.listen((data) {
         final event = data.event;
+        debugPrint('[AUTH_EVENT] onAuthStateChange: $event, session: ${data.session != null}');
         if (event == AuthChangeEvent.passwordRecovery) {
+          debugPrint('[AUTH_EVENT] Password recovery detected -> navigating to /reset-password');
           final router = ref.read(routerProvider);
           router.go('/reset-password');
         }

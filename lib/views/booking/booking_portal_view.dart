@@ -2408,9 +2408,9 @@ class _PrestigeBookingCardState extends State<_PrestigeBookingCard> {
       fg = const Color(0xFF4B5563);
       label = 'CANCELLED';
     } else if (s.contains('dean')) {
-      bg = const Color(0xFFEDE9FE);
-      fg = const Color(0xFF5B21B6);
-      label = 'DEAN REVIEW';
+      bg = const Color(0xFFFEF3C7);
+      fg = const Color(0xFF92400E);
+      label = s.contains('approved') ? 'DEAN APPROVED' : 'WITH DEAN';
     }
 
     return Container(

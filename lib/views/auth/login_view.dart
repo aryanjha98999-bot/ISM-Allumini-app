@@ -37,6 +37,8 @@ class _LoginViewState extends ConsumerState<LoginView> {
         _passwordController.text,
       );
       ref.invalidate(alumniProfileProvider);
+      ref.invalidate(myActivitiesProvider);
+      ref.invalidate(myBookingsProvider);
       if (mounted) context.go('/home');
     } catch (e) {
       if (mounted) {
@@ -117,7 +119,7 @@ class _LoginViewState extends ConsumerState<LoginView> {
                               ),
                               const SizedBox(height: 4),
                               const Text(
-                                'Sign in using your email ID, registered mobile number, or verified alternate email.',
+                                'Sign in using your registered email ID or mobile number.',
                                 style: TextStyle(
                                   color: AppColors.muted,
                                   fontSize: 12.5,
